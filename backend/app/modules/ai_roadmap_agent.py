@@ -1,7 +1,7 @@
 import logging
 
 from langchain_core.prompts import ChatPromptTemplate
-from app.core.llm_factory import get_shared_llm
+from app.core.llm_factory import get_shared_llm, message_text
 
 logger = logging.getLogger(__name__)
 
@@ -122,8 +122,9 @@ def generate_roadmap(errors: list, page_data: dict):
         
         logger.debug("generate_roadmap: invoking LLM...")
         res = llm.invoke(messages)
-        logger.debug("generate_roadmap: LLM response length: %d", len(res.content))
-        return res.content
+        text = message_text(res)
+        logger.debug("generate_roadmap: LLM response length: %d", len(text))
+        return text
     except Exception as e:
         logger.error("generate_roadmap EXCEPTION: %s: %s", type(e).__name__, str(e))
         import traceback

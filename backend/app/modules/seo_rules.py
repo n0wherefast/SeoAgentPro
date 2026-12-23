@@ -1,160 +1,97 @@
-# app/modules/seo_engine.py
+"""
+Single SEO scoring engine used by every scan mode (quick, full, advanced).
 
-from typing import List, Dict
+Score model:
+  - every issue belongs to a category and carries a penalty;
+  - each category starts at 100 and loses the sum of its penalties (min 0);
+  - categories without issues count as 100, so a clean site scores 100;
+  - performance uses the PageSpeed score as its base when available, and is left
+    out of the average when there is neither a PageSpeed score nor a performance issue;
+  - the final score is the weighted average of the category scores.
+"""
 
+from typing import Dict, List, Optional
 
-# ======================
-# CONFIGURAZIONE PUNTEGGI
-# ======================
-
-CATEGORY_WEIGHTS = {
-    "technical": 0.35,
-    "onpage": 0.30,
+CATEGORY_WEIGHTS: Dict[str, float] = {
+    "technical": 0.30,
+    "onpage": 0.20,
     "content": 0.20,
     "performance": 0.10,
-    "other": 0.05,
-    "ux": 0.05,
-    "security": 0.05
+    "security": 0.10,
+    "social": 0.04,
+    "structure": 0.03,
+    "ux": 0.03,
 }
+OTHER_WEIGHT = 0.03
 
-SEVERITY_WEIGHTS = {
-    "error": 100,
-    "warning": 60,
-    "notice": 30
-}
-
-DIFFICULTY_WEIGHTS = {
-    "easy": 20,
-    "medium": 60,
-    "hard": 100
-}
+# Penalty used when an issue does not declare one
+DEFAULT_PENALTY_BY_SEVERITY = {"error": 15, "warning": 8, "notice": 3}
 
 
-# ============================
-# CLASSE: SEO ERROR (DETECTED)
-# ============================
-
-class SEOError:
-    def __init__(self,
-                 error_id: str,
-                 category: str,
-                 description: str,
-                 severity: str,
-                 penalty: int,
-                 difficulty: str,
-                 suggested_fix: str = "",
-                 snippet_code: str = ""):
-
-        self.error_id = error_id
-        self.category = category
-        self.description = description
-        self.severity = severity
-        self.penalty = penalty
-        self.difficulty = difficulty
-        self.suggested_fix = suggested_fix
-        self.snippet_code = snippet_code
-        self.priority = None  # calcolata dopo
+def _category(issue: Dict) -> str:
+    return str(issue.get("category") or "other").lower()
 
 
-    def compute_priority(self):
-        severity_weight = SEVERITY_WEIGHTS.get(self.severity, 30)
-        impact_weight = 20 if self.penalty <= 10 else 60 if self.penalty <= 20 else 100
-        difficulty_weight = DIFFICULTY_WEIGHTS.get(self.difficulty, 60)
+def _penalty(issue: Dict) -> int:
+    penalty = issue.get("penalty")
+    if isinstance(penalty, (int, float)):
+        return max(0, int(penalty))
+    return DEFAULT_PENALTY_BY_SEVERITY.get(issue.get("severity", "notice"), 3)
 
-        score = (
-            (severity_weight * 0.5) +
-            (impact_weight * 0.3) +
-            (difficulty_weight * 0.2)
-        )
 
-        if score > 70:
-            self.priority = "high"
-        elif score > 40:
-            self.priority = "medium"
+def compute_seo_score(errors: List[Dict], performance_score: Optional[float] = None) -> Dict:
+    """
+    Compute the SEO score for a list of issues.
+
+    Returns a dict with:
+      score / final_score  – final 0-100 score (same value, both keys kept for clients)
+      category_breakdown   – score per category
+      performance_score    – PageSpeed score used (or None)
+      errors               – the issues
+      errors_by_category   – issues grouped by category
+      severity_summary     – count of issues by severity
+    """
+    errors = [e for e in (errors or []) if isinstance(e, dict)]
+
+    penalties: Dict[str, int] = {}
+    by_category: Dict[str, List[Dict]] = {}
+    severity = {"error": 0, "warning": 0, "notice": 0}
+    for issue in errors:
+        cat = _category(issue)
+        penalties[cat] = penalties.get(cat, 0) + _penalty(issue)
+        by_category.setdefault(cat, []).append(issue)
+        level = issue.get("severity", "notice")
+        if level in severity:
+            severity[level] += 1
+
+    breakdown: Dict[str, int] = {}
+    for cat in CATEGORY_WEIGHTS:
+        if cat == "performance":
+            if performance_score is None and "performance" not in penalties:
+                continue
+            base = performance_score if performance_score is not None else 100
+            breakdown[cat] = max(0, int(round(base)) - penalties.get(cat, 0))
         else:
-            self.priority = "low"
+            breakdown[cat] = max(0, 100 - penalties.get(cat, 0))
+    for cat, penalty in penalties.items():
+        if cat not in breakdown and cat not in CATEGORY_WEIGHTS:
+            breakdown[cat] = max(0, 100 - penalty)
 
-        return self.priority
+    total = 0.0
+    total_weight = 0.0
+    for cat, value in breakdown.items():
+        weight = CATEGORY_WEIGHTS.get(cat, OTHER_WEIGHT)
+        total += value * weight
+        total_weight += weight
+    final = int(round(total / total_weight)) if total_weight else 100
+    final = min(max(final, 0), 100)
 
-
-# ======================
-# SEO SCORING ENGINE
-# ======================
-
-class SEOScoringEngine:
-    def __init__(self, errors: list[dict], performance_score: int | None = None):
-        self.errors = errors
-        self.performance_score = performance_score
-
-    # --------------------------------------------------
-    # GROUP ERRORS BY CATEGORY
-    # --------------------------------------------------
-    def categorize(self):
-        categories = {}
-        for err in self.errors:
-            cat = err.get("category", "other")
-            categories.setdefault(cat, []).append(err)
-        return categories
-
-    # --------------------------------------------------
-    # COUNT ERRORS BY SEVERITY
-    # --------------------------------------------------
-    def severity_count(self):
-        sev = {"error": 0, "warning": 0, "notice": 0}
-        for err in self.errors:
-            level = err.get("severity", "notice")
-            if level in sev:
-                sev[level] += 1
-        return sev
-
-    # --------------------------------------------------
-    # SCORE PER CATEGORY (100 - penalties)
-    # --------------------------------------------------
-    def score_by_category(self):
-        penalties = {}
-
-        for err in self.errors:
-            cat = err.get("category", "other")
-            penalties.setdefault(cat, 0)
-            penalties[cat] += err.get("penalty", 0)
-
-        scores = {}
-        for cat, penalty in penalties.items():
-            score = max(0, 100 - penalty)
-            scores[cat] = score
-
-        return scores
-
-    # --------------------------------------------------
-    # FINAL WEIGHTED SCORE
-    # --------------------------------------------------
-    def weighted_total_score(self):
-        cat_scores = self.score_by_category()
-
-        total = 0
-        total_weights = 0
-
-        for cat, score in cat_scores.items():
-            weight = CATEGORY_WEIGHTS.get(cat, 0.05)
-            total += score * weight
-            total_weights += weight
-
-        if self.performance_score is not None:
-            total += self.performance_score * CATEGORY_WEIGHTS["performance"]
-            total_weights += CATEGORY_WEIGHTS["performance"]
-
-        final = int(round(total / total_weights))
-        return min(max(final, 0), 100)
-
-    # --------------------------------------------------
-    # FINAL OUTPUT FOR API
-    # --------------------------------------------------
-    def generate_output(self):
-        return {
-            "final_score": self.weighted_total_score(),
-            "category_breakdown": self.score_by_category(),
-            "performance_score": self.performance_score,
-            "errors": self.errors,
-            "errors_by_category": self.categorize(),
-            "severity_summary": self.severity_count()
-        }
+    return {
+        "score": final,
+        "final_score": final,
+        "category_breakdown": breakdown,
+        "performance_score": performance_score,
+        "errors": errors,
+        "errors_by_category": by_category,
+        "severity_summary": severity,
+    }

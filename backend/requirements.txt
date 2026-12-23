@@ -1,24 +1,29 @@
-fastapi
-uvicorn
-requests
-beautifulsoup4
-python-multipart
-lxml
-scikit-learn
-numpy
-scipy
-python-dotenv
-reportlab>=4.0.0
-httpx
-langchain
-langchain-openai
-langchain-anthropic
-langchain-mistralai
-langchain-ollama
-langchain-tavily
-langchain-chroma
-chromadb
-tiktoken
-pydantic-settings
-slowapi
-PyMuPDF
+# Web framework
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
+slowapi==0.1.10
+python-dotenv==1.2.4
+pydantic==2.14.4
+
+# Scraping
+requests==2.34.2
+beautifulsoup4==4.15.0
+lxml==6.2.1
+playwright==1.66.1
+
+# Keyword analysis
+scikit-learn==1.10.0
+numpy==2.5.5
+
+# LLM providers
+langchain-core==1.9.6
+langchain-openai==1.8.11
+langchain-anthropic==1.9.3
+langchain-mistralai==1.2.1
+langchain-ollama==1.2.0
+langchain-tavily==0.2.18
+
+# RAG
+chromadb==1.5.9
+pymupdf==2.3

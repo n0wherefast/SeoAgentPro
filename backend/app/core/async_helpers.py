@@ -20,7 +20,7 @@ async def async_extract_keywords(text: str, top_k: int = 50):
     """
     try:
         from app.modules.competitor.keyword_extractor import extract_keywords_advanced
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         result = await loop.run_in_executor(
             _executor,
             extract_keywords_advanced,
@@ -31,26 +31,6 @@ async def async_extract_keywords(text: str, top_k: int = 50):
     except Exception as e:
         logger.error(f"❌ async_extract_keywords failed: {e}")
         return []
-
-
-async def async_cluster_keywords(keywords: list, n_clusters: int = 6):
-    """
-    Async wrapper for keyword clustering.
-    Runs in thread pool to avoid blocking event loop.
-    """
-    try:
-        from app.modules.competitor.keyword_clustering import cluster_keywords
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(
-            _executor,
-            cluster_keywords,
-            keywords,
-            n_clusters
-        )
-        return result
-    except Exception as e:
-        logger.error(f"❌ async_cluster_keywords failed: {e}")
-        return {"clusters": {}, "centroids": []}
 
 
 async def parallel_keyword_analysis(my_text: str, comp_text: str, top_k: int = 50):
@@ -71,8 +51,3 @@ async def parallel_keyword_analysis(my_text: str, comp_text: str, top_k: int = 5
     comp_kw = results[1] if not isinstance(results[1], Exception) else []
     
     return my_kw, comp_kw
-
-
-def shutdown_executor():
-    """Cleanup thread pool (call on app shutdown)."""
-    _executor.shutdown(wait=True)

@@ -63,3 +63,16 @@ backend/seo-venv-new/
 frontend/seo-dashboard/.next/
 frontend/seo-dashboard/node_modules/
 frontend/seo-dashboard/out/
+
+# ChromaDB vector store (contains scan data — never commit)
+backend/chroma_data/
+
+# Frontend local env
+frontend/seo-dashboard/.env*
+
+# Templates are safe to commit
+!.env.example
+!**/.env.example
+
+# User-saved LLM settings (contain API keys)
+backend/data/

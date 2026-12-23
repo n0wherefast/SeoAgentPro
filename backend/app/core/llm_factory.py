@@ -1,225 +1,141 @@
 """
-Multi-Provider LLM Factory Pattern
-Centralizes LLM instance creation for multiple providers (OpenAI, Anthropic, Llama, Devstral/Mistral).
-All modules should use get_shared_llm() instead of creating new instances.
+Multi-provider LLM factory.
 
-Supported providers:
-  - openai    → ChatOpenAI (GPT-4o, GPT-4o-mini, GPT-4-turbo, o3-mini, …)
-  - anthropic → ChatAnthropic (Claude Sonnet 4, Claude 3.5 Sonnet, Claude 3 Haiku, …)
-  - mistral   → ChatMistralAI (Devstral, Mistral Large, Codestral, …)
-  - ollama    → ChatOllama (Llama 3.3, Llama 3.1, Qwen, Gemma, any local model via Ollama)
-  - lmstudio  → ChatOpenAI (any local model via LM Studio — OpenAI-compatible API)
+Providers, keys, base URLs and the active model come from app.core.llm_settings
+(Settings page, with .env as fallback). All modules should call get_shared_llm()
+and read replies with message_text(), never `.content` directly: some providers
+return a list of content blocks instead of a plain string.
 """
 
-import os
 import logging
-from typing import Optional, Dict, Any
+import os
+from typing import Any, Dict, Optional
+
 from langchain_core.language_models.chat_models import BaseChatModel
+
+from app.core import llm_settings
+from app.core.llm_settings import PROVIDERS
 
 logger = logging.getLogger(__name__)
 
-# ── Provider → Model defaults ──────────────────────────────────────────────
-PROVIDER_DEFAULTS: Dict[str, str] = {
-    "openai": "gpt-4o-mini",
-    "anthropic": "claude-sonnet-4-20250514",
-    # "mistral": "devstral-small-2505",
-    "ollama": "llama3.1:8b",
-    # "lmstudio": "mistralai/devstral-small-2-2512",
-}
+# OpenAI reasoning models reject a custom temperature
+_NO_TEMPERATURE_PREFIXES = ("o1", "o3", "o4", "gpt-5")
 
-PROVIDER_MODELS: Dict[str, list] = {
-    "openai": [
-        "gpt-4o-mini", "gpt-4o", "gpt-4-turbo", "o3-mini",
-    ],
-    "anthropic": [
-        "claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022",
-        "claude-3-haiku-20240307", "claude-3-opus-20240229",
-    ],
-    # "mistral": [
-    #     "devstral-small-2505", "mistral-large-latest",
-    #     "codestral-latest", "mistral-small-latest",
-    # ],
-    "ollama": [
-        "llama3.1:8b", "llama3.3:latest", "llama3.1:70b",
-        "qwen2.5:latest", "gemma2:latest", "deepseek-r1:latest",
-    ],
-    # "lmstudio": [
-    #     "mistralai/devstral-small-2-2512",
-    #     "meta-llama/llama-3.1-8b",
-    #     "qwen/qwen2.5-7b",
-    # ],
-}
-
-# ── Singleton cache ─────────────────────────────────────────────────────────
 _instances: Dict[str, BaseChatModel] = {}
 
 
-def _resolve_provider() -> str:
-    """Return the active provider name from LLM_PROVIDER env var."""
-    return os.getenv("LLM_PROVIDER", "openai").lower().strip()
+def message_text(message_or_chunk: Any) -> str:
+    """Plain text of an LLM reply (str content, or a list of text blocks)."""
+    content = getattr(message_or_chunk, "content", message_or_chunk)
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type", "text") == "text":
+                parts.append(str(block.get("text", "")))
+        return "".join(parts)
+    return str(content)
 
 
-def _resolve_model(provider: str) -> str:
-    """Return the active model name from LLM_MODEL env var or provider default."""
-    explicit = os.getenv("LLM_MODEL", "").strip()
-    if explicit:
-        return explicit
-    return PROVIDER_DEFAULTS.get(provider, "gpt-4o-mini")
+def _temperature() -> float:
+    try:
+        return float(os.getenv("LLM_TEMPERATURE", "0"))
+    except ValueError:
+        return 0.0
 
 
 def _build_llm(provider: str, model: str, streaming: bool) -> BaseChatModel:
-    """Instantiate the correct LangChain chat model for the given provider."""
-    temperature = float(os.getenv("LLM_TEMPERATURE", "0"))
+    """Instantiate the LangChain chat model for a provider using its saved settings."""
+    spec = PROVIDERS[provider]
+    api_key, _ = llm_settings.get_api_key(provider)
+    base_url = llm_settings.get_base_url(provider)
 
-    if provider == "openai":
-        from langchain_openai import ChatOpenAI
-        return ChatOpenAI(
-            model=model,
-            temperature=temperature,
-            openai_api_key=os.getenv("OPENAI_API_KEY"),
-            streaming=streaming,
+    if spec["requires_key"] and not api_key:
+        raise ValueError(
+            f"{spec['label']}: API key non configurata. Inseriscila in Impostazioni → Provider AI "
+            f"o in backend/.env."
         )
+    if not model:
+        raise ValueError(f"{spec['label']}: nessun modello selezionato. Sceglilo in Impostazioni → Provider AI.")
 
-    elif provider == "anthropic":
+    kind = spec["kind"]
+    temperature = _temperature()
+
+    if kind == "anthropic":
         from langchain_anthropic import ChatAnthropic
         return ChatAnthropic(
             model=model,
             temperature=temperature,
-            anthropic_api_key=os.getenv("ANTHROPIC_API_KEY"),
+            api_key=api_key,
             streaming=streaming,
             max_tokens=int(os.getenv("LLM_MAX_TOKENS", "4096")),
+            timeout=120,
         )
 
-    elif provider == "mistral":
-        from langchain_mistralai import ChatMistralAI
-        return ChatMistralAI(
-            model=model,
-            temperature=temperature,
-            mistral_api_key=os.getenv("MISTRAL_API_KEY"),
-            streaming=streaming,
-        )
-
-    elif provider == "ollama":
-        from langchain_ollama import ChatOllama
-        base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-        return ChatOllama(
-            model=model,
-            temperature=temperature,
-            base_url=base_url,
-            streaming=streaming,
-        )
-
-    elif provider == "lmstudio":
-        # LM Studio uses OpenAI-compatible API on localhost:1234
+    if kind in ("openai", "openai_compat"):
         from langchain_openai import ChatOpenAI
-        base_url = os.getenv("LMSTUDIO_BASE_URL", "http://localhost:1234/v1")
-        return ChatOpenAI(
-            model=model,
-            temperature=temperature,
-            base_url=base_url,
-            api_key="lm-studio",  # LM Studio doesn't require real API key
-            streaming=streaming,
-        )
+        kwargs: Dict[str, Any] = {
+            "model": model,
+            "api_key": api_key or "not-needed",  # OpenAI-compatible gateways may not require a key
+            "streaming": streaming,
+            "timeout": 120,
+        }
+        if base_url:
+            kwargs["base_url"] = base_url
+        if not model.lower().startswith(_NO_TEMPERATURE_PREFIXES):
+            kwargs["temperature"] = temperature
+        return ChatOpenAI(**kwargs)
 
-    else:
-        raise ValueError(
-            f"Unsupported LLM provider: '{provider}'. "
-            f"Supported: {', '.join(PROVIDER_DEFAULTS.keys())}"
-        )
+    if kind == "mistral":
+        from langchain_mistralai import ChatMistralAI
+        return ChatMistralAI(model=model, temperature=temperature, api_key=api_key, streaming=streaming)
+
+    if kind == "ollama":
+        from langchain_ollama import ChatOllama
+        return ChatOllama(model=model, temperature=temperature, base_url=base_url)
+
+    raise ValueError(f"Tipo di provider non gestito: {kind}")
+
+
+def build_llm_for(provider: str, model: Optional[str] = None, streaming: bool = False) -> BaseChatModel:
+    """Fresh (uncached) client for a specific provider, e.g. to test a connection."""
+    provider = provider.lower().strip()
+    if provider not in PROVIDERS:
+        raise ValueError(f"Provider non supportato: '{provider}'")
+    return _build_llm(provider, model or llm_settings.get_saved_model(provider), streaming)
 
 
 def get_shared_llm(streaming: bool = False) -> BaseChatModel:
     """
-    Get the singleton LLM instance for the active provider.
-
-    Args:
-        streaming: Whether to enable streaming mode
-
-    Returns:
-        BaseChatModel instance (ChatOpenAI, ChatAnthropic, ChatMistralAI, or ChatOllama)
-
-    The provider/model are determined from environment variables:
-        LLM_PROVIDER  – openai | anthropic | mistral | ollama | lmstudio  (default: openai)
-        LLM_MODEL     – model name (auto-detected per provider if omitted)
+    Singleton client for the active provider/model. The cache key includes a
+    fingerprint of the key and base URL, so changes made in Settings apply to
+    the next request without restarting the server.
     """
-    provider = _resolve_provider()
-    model = _resolve_model(provider)
-    cache_key = f"{provider}:{model}:stream={streaming}"
-
+    provider, model = llm_settings.get_active()
+    cache_key = f"{provider}:{model}:{llm_settings.fingerprint(provider)}:stream={streaming}"
     if cache_key not in _instances:
         logger.info("Creating LLM instance: provider=%s model=%s streaming=%s", provider, model, streaming)
         _instances[cache_key] = _build_llm(provider, model, streaming)
-
     return _instances[cache_key]
 
 
 def set_provider(provider: str, model: Optional[str] = None) -> Dict[str, str]:
-    """
-    Switch LLM provider and model at runtime. Clears cached instances.
-
-    Args:
-        provider: Provider name (openai, anthropic, mistral, ollama)
-        model: Optional model name; uses provider default if omitted
-
-    Returns:
-        Dict with active provider and model
-    """
-    provider = provider.lower().strip()
-    if provider not in PROVIDER_DEFAULTS:
-        raise ValueError(f"Unsupported provider: '{provider}'. Supported: {', '.join(PROVIDER_DEFAULTS.keys())}")
-
-    os.environ["LLM_PROVIDER"] = provider
-    if model:
-        os.environ["LLM_MODEL"] = model
-    else:
-        # Clear LLM_MODEL so the provider default is used
-        os.environ.pop("LLM_MODEL", None)
-
+    """Make a provider (and optionally a model) the active one. Persisted across restarts."""
+    active, active_model = llm_settings.set_active(provider, model)
     reset_llm_instances()
-
-    active_model = _resolve_model(provider)
-    logger.info("Switched LLM to provider=%s model=%s", provider, active_model)
-    return {"provider": provider, "model": active_model}
+    logger.info("Switched LLM to provider=%s model=%s", active, active_model)
+    return {"provider": active, "model": active_model}
 
 
 def get_current_provider_info() -> Dict[str, Any]:
-    """Return current provider, model, and available options."""
-    provider = _resolve_provider()
-    model = _resolve_model(provider)
-    return {
-        "current_provider": provider,
-        "current_model": model,
-        "providers": {
-            name: {
-                "models": models,
-                "default_model": PROVIDER_DEFAULTS[name],
-                "configured": _is_provider_configured(name),
-            }
-            for name, models in PROVIDER_MODELS.items()
-        },
-    }
+    """Active provider/model plus every preset with its (masked) configuration state."""
+    return llm_settings.public_view()
 
 
-def _is_provider_configured(provider: str) -> bool:
-    """Check if the required API key / service is available for a provider."""
-    if provider == "openai":
-        return bool(os.getenv("OPENAI_API_KEY"))
-    elif provider == "anthropic":
-        return bool(os.getenv("ANTHROPIC_API_KEY"))
-    elif provider == "mistral":
-        return bool(os.getenv("MISTRAL_API_KEY"))
-    elif provider == "ollama":
-        # Ollama is local — always "configured" if env allows it
-        return True
-    elif provider == "lmstudio":
-        # LM Studio is local — always "configured" if running
-        return True
-    return False
-
-
-def reset_llm_instances():
-    """
-    Reset all cached LLM instances (useful for testing or changing models at runtime).
-    """
-    global _instances
+def reset_llm_instances() -> None:
     _instances.clear()

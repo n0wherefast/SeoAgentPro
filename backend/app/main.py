@@ -1,82 +1,97 @@
+import logging
+import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-# Fix PYTHONPATH - aggiungi backend/ al path per import assoluti
+# Make `app.*` importable whether uvicorn is started from backend/ or from the repo root
 backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-import os
 from dotenv import load_dotenv
 
-# Load .env BEFORE any module imports so API keys are available at import time
-env_path = backend_dir / ".env"
-load_dotenv(env_path)
+# Load backend/.env BEFORE importing modules that read API keys
+load_dotenv(backend_dir / ".env")
 
-from fastapi import FastAPI, Request
-from fastapi.responses import Response
-from pydantic import BaseModel
-from typing import Optional
-from app.routes.scan import router as scan_router
-from app.routes.scan_full import router as scan_full_router
-from app.routes.graph_scan import router as graph_scan_router
-from app.routes.chat import router as chat_router
-from app.core.llm_factory import get_current_provider_info, set_provider
-from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("seo_agent")
 
-# Rate limiter
-limiter = Limiter(key_func=get_remote_address, default_limits=["30/minute"])
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from slowapi import Limiter, _rate_limit_exceeded_handler  # noqa: E402
+from slowapi.errors import RateLimitExceeded  # noqa: E402
+from slowapi.middleware import SlowAPIMiddleware  # noqa: E402
+from slowapi.util import get_remote_address  # noqa: E402
+
+from app.core.llm_factory import get_current_provider_info  # noqa: E402
+from app.core.vector_store import embeddings_available  # noqa: E402
+from app.routes.chat import router as chat_router  # noqa: E402
+from app.routes.graph_scan import router as graph_scan_router  # noqa: E402
+from app.routes.llm_config import router as llm_config_router  # noqa: E402
+from app.routes.scan import router as scan_router  # noqa: E402
+from app.routes.scan_full import router as scan_full_router  # noqa: E402
+
+APP_VERSION = "1.1.0"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Index the SEO knowledge base on startup (idempotent; skipped without OpenAI key)."""
+    if embeddings_available():
+        try:
+            from app.core.knowledge_indexer import index_knowledge_base
+            count = index_knowledge_base()
+            logger.info("Knowledge base ready: %d documents", count)
+        except Exception as e:
+            logger.warning("Knowledge base indexing skipped: %s", e)
+    else:
+        logger.warning("Nessuna API key OpenAI: RAG/AI Chat disabilitati finché non la inserisci in Impostazioni.")
+    yield
+
+
+# Rate limiter — default_limits are enforced through SlowAPIMiddleware
+_rate_limit = os.getenv("RATE_LIMIT_PER_MINUTE", "30").strip() or "30"
+limiter = Limiter(key_func=get_remote_address, default_limits=[f"{_rate_limit}/minute"])
 
 app = FastAPI(
     title="SEO Agent Pro - Backend",
-    version="1.0.0",
-    description="AI-powered SEO audit platform with RAG and AI Chat"
+    version=APP_VERSION,
+    description="AI-powered SEO audit platform with RAG and AI Chat",
+    lifespan=lifespan,
 )
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
 
-# CORS middleware — restrict to known frontend origins
+# CORS (added last → outermost, so even 429 responses carry CORS headers)
 _cors_origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in _cors_origins],
+    allow_origins=[o.strip() for o in _cors_origins if o.strip()],
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
 
 app.include_router(scan_router, prefix="/api")
 app.include_router(scan_full_router, prefix="/api")
 app.include_router(graph_scan_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
-
-
-@app.on_event("startup")
-async def startup_event():
-    """Index the SEO knowledge base on startup (idempotent)."""
-    try:
-        from app.core.knowledge_indexer import index_knowledge_base
-        count = index_knowledge_base()
-        import logging
-        logging.getLogger(__name__).info("Knowledge base ready: %d documents", count)
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning("Knowledge base indexing skipped: %s", e)
+app.include_router(llm_config_router, prefix="/api")
 
 
 @app.get("/api/health")
+@limiter.exempt
 async def health():
     """Detailed health check endpoint."""
-    # Check RAG collections
-    rag_status = "unknown"
     try:
         from app.core.vector_store import get_chroma_client
-        client = get_chroma_client()
-        collections = [c.name for c in client.list_collections()]
+        collections = get_chroma_client().list_collections()
         rag_status = f"ok ({len(collections)} collections)"
     except Exception:
         rag_status = "unavailable"
@@ -84,49 +99,13 @@ async def health():
     llm_info = get_current_provider_info()
     return {
         "status": "ok",
-        "version": "1.0.0",
+        "version": APP_VERSION,
         "llm_provider": llm_info["current_provider"],
         "llm_model": llm_info["current_model"],
-        "openai_configured": bool(os.getenv("OPENAI_API_KEY")),
-        "anthropic_configured": bool(os.getenv("ANTHROPIC_API_KEY")),
-        "mistral_configured": bool(os.getenv("MISTRAL_API_KEY")),
+        "llm_configured": llm_info["providers"][llm_info["current_provider"]]["configured"],
+        "providers_configured": {pid: p["configured"] for pid, p in llm_info["providers"].items()},
+        "embeddings_available": embeddings_available(),
         "tavily_configured": bool(os.getenv("TAVILY_API_KEY")),
+        "pagespeed_configured": bool(os.getenv("PAGESPEED_API_KEY") or os.getenv("GOOGLE_PSI_KEY")),
         "rag_status": rag_status,
     }
-
-
-# ── LLM Provider Configuration Endpoints ────────────────────────────────────
-
-class LLMConfigRequest(BaseModel):
-    provider: str
-    model: Optional[str] = None
-
-
-@app.get("/api/llm/config")
-async def get_llm_config():
-    """Return current LLM provider, model, and all available options."""
-    return get_current_provider_info()
-
-
-@app.post("/api/llm/config")
-async def update_llm_config(req: LLMConfigRequest):
-    """Switch LLM provider and/or model at runtime."""
-    try:
-        result = set_provider(req.provider, req.model)
-        return {"status": "ok", **result}
-    except ValueError as e:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=400, detail=str(e))
-
-# Catch-all OPTIONS for preflight CORS requests
-@app.options("/{full_path:path}")
-async def options_handler(full_path: str):
-    origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
-    return Response(
-        status_code=200,
-        headers={
-            "Access-Control-Allow-Origin": origins.split(",")[0].strip(),
-            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type, Authorization",
-        }
-    )

@@ -1,7 +1,7 @@
 import logging
 
 from langchain_core.prompts import ChatPromptTemplate
-from app.core.llm_factory import get_shared_llm
+from app.core.llm_factory import get_shared_llm, message_text
 
 logger = logging.getLogger(__name__)
 
@@ -100,8 +100,8 @@ def _safe_keyword_list(keywords: list) -> list:
     return result
 
 
-def generate_strategy(scan: dict, competitor: dict, compare: dict):
-    """Genera strategia SEO user-friendly usando i risultati."""
+def generate_strategy(compare: dict):
+    """Genera strategia SEO user-friendly dal confronto con il competitor (ranking + keyword)."""
     try:
         # Estrai dati rilevanti dal compare
         ranking = compare.get("ranking", {}) if compare else {}
@@ -158,7 +158,7 @@ def generate_strategy(scan: dict, competitor: dict, compare: dict):
             keyword_overlap=overlap_str,
         )
         res = llm.invoke(messages)
-        return res.content
+        return message_text(res)
     except Exception as e:
         logger.error("generate_strategy failed: %s", e)
         return f"Strategy generation failed: {str(e)[:200]}"

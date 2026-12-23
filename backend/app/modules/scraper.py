@@ -4,8 +4,9 @@ import time
 from typing import Dict, Any
 
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin
 import requests
+
+from app.utils.safe_http import safe_get
 
 from app.modules.graph_tools import fetch_page_playwright
 from app.modules.graph_tools import extract_seo_elements_pure
@@ -44,12 +45,6 @@ def _cache_set(url: str, data: dict) -> None:
     _scrape_cache[url] = {"data": data, "ts": time.time()}
 
 
-def clear_scrape_cache() -> int:
-    """Clear the scrape cache. Returns number of entries cleared."""
-    count = len(_scrape_cache)
-    _scrape_cache.clear()
-    return count
-
 # Rotating User-Agent pool to reduce blocking
 _USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
@@ -64,38 +59,42 @@ def _get_random_ua() -> str:
     return random.choice(_USER_AGENTS)
 
 
-def smart_scrape_url(url: str):
+def _looks_js_rendered(data: dict) -> bool:
+    """True when the static HTML has almost no content (typical of client-side apps)."""
+    return not data.get("title") or (data.get("word_count") or 0) < 50
+
+
+def smart_scrape_url(url: str) -> dict:
     """
-    Scraper unificato: usa requests+BS4, poi Playwright solo se mancano dati chiave.
-    Risultati cached per 5 minuti per evitare richieste duplicate.
+    Scraper unificato: requests+BS4, poi Playwright solo se la richiesta fallisce
+    o la pagina sembra renderizzata via JavaScript.
+    Risultati cached per 5 minuti; restituisce sempre una copia, così i chiamanti
+    possono modificarla senza alterare la cache.
     """
-    # Check cache first
     cached = _cache_get(url)
     if cached is not None:
-        return cached
+        return dict(cached)
 
-    # Prima pass: scraping classico con requests
     data = scrape_url(url)
     data["scraper_used"] = "requests"
-    
-    # Se c'è errore di connessione o manca JSON-LD, prova Playwright
-    if data.get("error") or not data.get("structured_data_present"):
+
+    if data.get("error") or _looks_js_rendered(data):
         html = fetch_page_playwright(url)
-        
         if html and not html.startswith("ERROR"):
-            # Creiamo una NUOVA soup dall'HTML renderizzato
             soup = BeautifulSoup(html, "lxml")
-            
-            # Ricalcoliamo TUTTO usando i dati renderizzati
-            data = extract_seo_elements_pure(html, url, soup)
-            data["html_content"] = html
-            data["scraper_used"] = "playwright"
-    
-    # Cache successful results (don't cache errors)
+            rendered = extract_seo_elements_pure(html, url, soup)
+            # Keep HTTP-level info captured by the first (requests) pass
+            for key in ("response_headers", "compression", "status_code"):
+                if data.get(key) is not None:
+                    rendered[key] = data[key]
+            rendered["html_content"] = html
+            rendered["scraper_used"] = "playwright"
+            data = rendered
+
     if not data.get("error"):
         _cache_set(url, data)
 
-    return data
+    return dict(data)
 
 
 def scrape_url(url: str, max_retries: int = 2):
@@ -109,13 +108,13 @@ def scrape_url(url: str, max_retries: int = 2):
     last_error = None
     for attempt in range(max_retries + 1):
         try:
-            response = requests.get(url, headers=headers, timeout=15)
+            response = safe_get(url, headers=headers, timeout=15)
             response.raise_for_status()
 
             html = response.text
             soup = BeautifulSoup(html, "lxml")
 
-            data = extract_seo_elements_pure(html, url, soup)
+            data = extract_seo_elements_pure(html, url, soup, response=response)
             data["html_content"] = html
             return data
 

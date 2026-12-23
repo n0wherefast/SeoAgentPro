@@ -4,24 +4,35 @@ Multi-collection retrieval (SEO knowledge + scan history) with conversation memo
 Supports streaming responses for real-time chat experience.
 """
 
+import asyncio
 import json
 import logging
 from typing import Optional, AsyncGenerator
-from collections import defaultdict
+from collections import OrderedDict
 
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
-from app.core.llm_factory import get_shared_llm
+from app.core.llm_factory import get_shared_llm, message_text
 from app.core.knowledge_indexer import query_knowledge
-from app.modules.scan_store import query_scan_history, get_latest_scan_id
+from app.modules.scan_store import query_scan_history
 
 logger = logging.getLogger(__name__)
 
 # In-memory conversation store (keyed by conversation_id)
 # In production, replace with Redis or a database
-_conversations: dict[str, list] = defaultdict(list)
+_conversations: "OrderedDict[str, list]" = OrderedDict()
 MAX_HISTORY = 20  # Keep last 20 messages per conversation
+MAX_CONVERSATIONS = 500  # Oldest conversations are dropped beyond this (bounded memory)
+
+
+def _history(conversation_id: str) -> list:
+    """Return (creating if needed) the history list, marking it as most recently used."""
+    if conversation_id not in _conversations:
+        _conversations[conversation_id] = []
+        while len(_conversations) > MAX_CONVERSATIONS:
+            _conversations.popitem(last=False)
+    _conversations.move_to_end(conversation_id)
+    return _conversations[conversation_id]
 
 
 CHAT_SYSTEM_PROMPT = """Sei un assistente SEO esperto integrato in SEO Agent Pro.
@@ -135,58 +146,13 @@ def _build_rag_context(
 
 def get_conversation_history(conversation_id: str) -> list:
     """Get the conversation history for a given conversation_id."""
-    return _conversations.get(conversation_id, [])
+    return list(_conversations.get(conversation_id, []))
 
 
 def clear_conversation(conversation_id: str):
     """Clear the conversation history for a given conversation_id."""
     if conversation_id in _conversations:
         del _conversations[conversation_id]
-
-
-def chat_sync(
-    message: str,
-    conversation_id: str = "default",
-    scan_id: Optional[str] = None,
-    domain: Optional[str] = None,
-) -> str:
-    """
-    Synchronous chat with RAG context.
-    Returns the full response as a string.
-    """
-    # Build RAG context
-    rag_context = _build_rag_context(message, scan_id=scan_id, domain=domain)
-    
-    # Build messages
-    system_msg = CHAT_SYSTEM_PROMPT.format(rag_context=rag_context)
-    
-    messages = [SystemMessage(content=system_msg)]
-    
-    # Add conversation history
-    history = _conversations[conversation_id]
-    for msg in history[-MAX_HISTORY:]:
-        if msg["role"] == "user":
-            messages.append(HumanMessage(content=msg["content"]))
-        else:
-            messages.append(AIMessage(content=msg["content"]))
-    
-    # Add current message
-    messages.append(HumanMessage(content=message))
-    
-    # Invoke LLM
-    llm = get_shared_llm(streaming=False)
-    response = llm.invoke(messages)
-    answer = response.content
-    
-    # Save to history
-    _conversations[conversation_id].append({"role": "user", "content": message})
-    _conversations[conversation_id].append({"role": "assistant", "content": answer})
-    
-    # Trim history
-    if len(_conversations[conversation_id]) > MAX_HISTORY * 2:
-        _conversations[conversation_id] = _conversations[conversation_id][-MAX_HISTORY * 2:]
-    
-    return answer
 
 
 async def chat_stream(
@@ -199,8 +165,10 @@ async def chat_stream(
     Streaming chat with RAG context.
     Yields tokens as they are generated.
     """
-    # Build RAG context
-    rag_context = _build_rag_context(message, scan_id=scan_id, domain=domain)
+    # Build RAG context (sync embeddings + Chroma queries → run off the event loop)
+    rag_context = await asyncio.to_thread(
+        _build_rag_context, message, scan_id=scan_id, domain=domain
+    )
     
     # Build messages
     system_msg = CHAT_SYSTEM_PROMPT.format(rag_context=rag_context)
@@ -208,7 +176,7 @@ async def chat_stream(
     messages = [SystemMessage(content=system_msg)]
     
     # Add conversation history
-    history = _conversations[conversation_id]
+    history = _history(conversation_id)
     for msg in history[-MAX_HISTORY:]:
         if msg["role"] == "user":
             messages.append(HumanMessage(content=msg["content"]))
@@ -223,15 +191,15 @@ async def chat_stream(
     full_response = ""
     
     async for chunk in llm.astream(messages):
-        token = chunk.content
+        token = message_text(chunk)
         if token:
             full_response += token
             yield token
     
     # Save to history
-    _conversations[conversation_id].append({"role": "user", "content": message})
-    _conversations[conversation_id].append({"role": "assistant", "content": full_response})
+    history.append({"role": "user", "content": message})
+    history.append({"role": "assistant", "content": full_response})
     
     # Trim history
-    if len(_conversations[conversation_id]) > MAX_HISTORY * 2:
-        _conversations[conversation_id] = _conversations[conversation_id][-MAX_HISTORY * 2:]
+    if len(history) > MAX_HISTORY * 2:
+        del history[:-MAX_HISTORY * 2]

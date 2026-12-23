@@ -1,4 +1,22 @@
+# app/modules/seo_technical.py
+"""
+Modulo Technical SEO checks (MVP).
+Riceve il dict 'scraped' dallo scraper e restituisce:
+  - technical_flags: dict con info utili (robots_found, sitemap_found, https, status_code...)
+  - technical_errors: lista di error dict (stesso formato del detector)
+"""
+
+import logging
 import xml.etree.ElementTree as ET
+from urllib.parse import urlparse
+from typing import Dict
+
+from app.utils.safe_http import safe_get, safe_head
+
+logger = logging.getLogger(__name__)
+
+REQUEST_TIMEOUT = 6
+
 
 def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) -> dict:
     """
@@ -9,8 +27,7 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
       - errors: lista errori
       - is_index: True se sitemap index
     """
-    import requests
-    from urllib.parse import urljoin, urlparse
+    from urllib.parse import urljoin
     urls = set()
     valid_urls = set()
     skipped_urls = []
@@ -18,6 +35,7 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
     errors = []
     visited = set()
     max_depth = 5
+    root_is_index = False
 
     def _normalize_url(base, u):
         if not u:
@@ -33,7 +51,7 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
 
     def _fetch_and_parse(url):
         try:
-            resp = requests.get(url, timeout=timeout)
+            resp = safe_get(url, timeout=timeout)
             if resp.status_code != 200:
                 errors.append(f"HTTP {resp.status_code} for {url}")
                 return None
@@ -43,6 +61,7 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
             return None
 
     def _analyze(url, depth=0):
+        nonlocal root_is_index
         if url in visited or len(urls) >= max_urls or depth > max_depth:
             if depth > max_depth:
                 errors.append(f"Profondità massima superata su {url}")
@@ -52,6 +71,8 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
         if root is None:
             return
         tag = root.tag.lower()
+        if depth == 0 and tag.endswith('sitemapindex'):
+            root_is_index = True
         if tag.endswith('sitemapindex'):
             for sm in root.findall('.//{*}sitemap/{*}loc'):
                 child_url = _normalize_url(url, sm.text)
@@ -70,11 +91,10 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
     # Filtra duplicati e normalizza
     urls = list(urls)
     # Validazione: controlla status code degli URL estratti (sample max 100)
-    import random
     sample = urls[:100] if len(urls) > 100 else urls
     for u in sample:
         try:
-            r = requests.head(u, timeout=timeout, allow_redirects=True)
+            r = safe_head(u, timeout=timeout)
             if r.status_code >= 400:
                 invalid.append({"url": u, "status": r.status_code})
                 skipped_urls.append({"url": u, "reason": f"Status {r.status_code}"})
@@ -86,30 +106,20 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
 
     return {
         "sitemap_url": sitemap_url,
-        "is_index": any(x.endswith('sitemapindex') for x in [ET.ElementTree(_fetch_and_parse(sitemap_url)).getroot().tag.lower()]),
+        "is_index": root_is_index,
         "total_urls": len(urls),
         "urls": list(valid_urls),
         "invalid": invalid,
         "skipped_urls": skipped_urls,
         "errors": errors
     }
-# app/modules/seo_technical.py
-"""
-Modulo Technical SEO checks (MVP).
-Riceve il dict 'scraped' dallo scraper e restituisce:
-  - technical_flags: dict con info utili (robots_found, sitemap_found, https, status_code...)
-  - technical_errors: lista di error dict (stesso formato del detector)
-"""
-
-import requests
-from urllib.parse import urlparse, urljoin
-from typing import Dict, List
-
-REQUEST_TIMEOUT = 6
-
 def _safe_head(url: str):
     try:
-        r = requests.head(url, timeout=REQUEST_TIMEOUT, allow_redirects=True)
+        r = safe_head(url, timeout=REQUEST_TIMEOUT)
+        if r.status_code in (403, 405, 501):
+            # Many servers reject HEAD: confirm with a streamed GET (body not downloaded)
+            r = safe_get(url, timeout=REQUEST_TIMEOUT, stream=True)
+            r.close()
         # include resolved URL so callers can detect scheme after redirects
         return {"status_code": r.status_code, "headers": dict(r.headers), "url": r.url}
     except Exception as e:
@@ -117,7 +127,7 @@ def _safe_head(url: str):
 
 def _safe_get(url: str):
     try:
-        r = requests.get(url, timeout=REQUEST_TIMEOUT, allow_redirects=True)
+        r = safe_get(url, timeout=REQUEST_TIMEOUT)
         return {"status_code": r.status_code, "text": r.text, "headers": dict(r.headers), "url": r.url}
     except Exception as e:
         return {"error": str(e)}
@@ -162,12 +172,6 @@ def check_https(url: str) -> Dict:
     https_ok = parsed.scheme.lower() == "https" or resolved_scheme_https
     return {"https": https_ok, "status_code": head_res.get("status_code"), "head_error": head_res.get("error"), "resolved_url": resolved}
 
-def check_meta_robots(scraped: Dict) -> Dict:
-    # prefer the scraped meta_robots if present
-    meta_robots = scraped.get("meta_robots")
-    # if not present, try to parse headers if available
-    return {"meta_robots": meta_robots}
-
 def check_canonical(scraped: Dict, url: str) -> Dict:
     canonical = scraped.get("canonical")
     if not canonical:
@@ -182,18 +186,19 @@ def check_canonical(scraped: Dict, url: str) -> Dict:
         if not parsed_can.netloc:
             ok = True
         else:
-            ok = parsed_self.netloc == parsed_can.netloc
+            ok = parsed_self.netloc.lower().removeprefix("www.") == parsed_can.netloc.lower().removeprefix("www.")
         return {"canonical": canonical, "canonical_ok": ok}
     except Exception:
         return {"canonical": canonical, "canonical_ok": False}
 
 def security_headers_from_response_headers(headers: Dict) -> Dict:
-    # controlla solo alcuni header importanti
+    # controlla solo alcuni header importanti (case-insensitive)
+    lower = {str(k).lower() for k in (headers or {})}
     return {
-        "x_frame_options": bool(headers.get("X-Frame-Options") or headers.get("x-frame-options")),
-        "content_security_policy": bool(headers.get("Content-Security-Policy") or headers.get("content-security-policy")),
-        "x_content_type_options": bool(headers.get("X-Content-Type-Options") or headers.get("x-content-type-options")),
-        "referrer_policy": bool(headers.get("Referrer-Policy") or headers.get("referrer-policy"))
+        "x_frame_options": "x-frame-options" in lower,
+        "content_security_policy": "content-security-policy" in lower,
+        "x_content_type_options": "x-content-type-options" in lower,
+        "referrer_policy": "referrer-policy" in lower,
     }
 
 def run_technical_checks(scraped: Dict, url: str) -> Dict:
@@ -224,8 +229,6 @@ def run_technical_checks(scraped: Dict, url: str) -> Dict:
 
 
     # sitemap
-    import logging
-    logger = logging.getLogger(__name__)
     sitemap_res = check_sitemap(url)
     logger.info(f"[SITEMAP] check_sitemap result: {sitemap_res}")
     # If not found directly, check robots.txt for 'Sitemap:' directive and verify the candidate URLs
@@ -294,128 +297,50 @@ def run_technical_checks(scraped: Dict, url: str) -> Dict:
             "suggested_fix": "Controlla le risposte server e risolvi errori 4xx/5xx."
         })
 
-    # meta robots
-    meta_robots = check_meta_robots(scraped).get("meta_robots")
-    tech_flags["meta_robots"] = meta_robots
-    if meta_robots and "noindex" in meta_robots.lower():
-        tech_errors.append({
-            "id": "noindex_meta",
-            "category": "technical",
-            "severity": "error",
-            "penalty": 25,
-            "difficulty": "easy",
-            "description": f"Meta robots contiene 'noindex': {meta_robots}",
-            "suggested_fix": "Rimuovi noindex se desideri che la pagina sia indicizzata."
-        })
-
-    # canonical
+    # canonical coherence (presence of the tag is an on-page rule in seo_detection_unified)
     canonical_res = check_canonical(scraped, url)
     tech_flags.update(canonical_res)
-    if not canonical_res.get("canonical_ok"):
+    if canonical_res.get("canonical") and not canonical_res.get("canonical_ok"):
         tech_errors.append({
             "id": "canonical_problem",
             "category": "technical",
             "severity": "warning",
             "penalty": 10,
             "difficulty": "medium",
-            "description": "Canonical assente o non coerente con la URL corrente.",
+            "description": f"Il canonical punta a un altro dominio: {canonical_res.get('canonical')}",
             "suggested_fix": "Assicurati che il canonical punti alla versione corretta della pagina."
         })
 
+    # Response-based checks: only when the scraper captured the HTTP response
+    # (the Playwright fallback has no headers, so we don't flag false positives).
+    headers = scraped.get("response_headers")
+    if isinstance(headers, dict):
+        tech_flags["compression"] = bool(scraped.get("compression"))
+        if not tech_flags["compression"]:
+            tech_errors.append({
+                "id": "missing_compression",
+                "category": "performance",
+                "severity": "notice",
+                "penalty": 2,
+                "difficulty": "easy",
+                "description": "La compressione (gzip/br) non è abilitata nella risposta.",
+                "suggested_fix": "Abilita la compressione GZIP o Brotli sul server web per migliorare la velocità."
+            })
 
-    # viewport
-    tech_flags["meta_viewport"] = bool(scraped.get("meta_viewport"))
-    if not tech_flags["meta_viewport"]:
-        tech_errors.append({
-            "id": "missing_viewport",
-            "category": "ux",
-            "severity": "warning",
-            "penalty": 6,
-            "difficulty": "easy",
-            "description": "Meta viewport mancante (problema mobile).",
-            "suggested_fix": 'Aggiungi <meta name="viewport" content="width=device-width, initial-scale=1">'
-        })
-
-    # favicon
-    tech_flags["favicon"] = bool(scraped.get("favicon"))
-    if not tech_flags["favicon"]:
-        tech_errors.append({
-            "id": "missing_favicon",
-            "category": "ux",
-            "severity": "notice",
-            "penalty": 2,
-            "difficulty": "easy",
-            "description": "Favicon non trovata.",
-            "suggested_fix": 'Aggiungi <link rel="icon" href="/favicon.ico"> nell\'head.'
-        })
-
-    # open graph
-    og = scraped.get("open_graph")
-    tech_flags["open_graph_present"] = bool(og and isinstance(og, dict) and og.get("og:title"))
-    if not tech_flags["open_graph_present"]:
-        tech_errors.append({
-            "id": "missing_open_graph",
-            "category": "onpage",
-            "severity": "notice",
-            "penalty": 4,
-            "difficulty": "easy",
-            "description": "Open Graph non presente o incompleto.",
-            "suggested_fix": "Aggiungi og:title e og:description per migliorare condivisione social."
-        })
-
-    # twitter card
-    tw = scraped.get("twitter_card")
-    tech_flags["twitter_card_present"] = bool(tw and isinstance(tw, dict) and (tw.get("twitter:card") or tw.get("twitter:title")))
-    if not tech_flags["twitter_card_present"]:
-        tech_errors.append({
-            "id": "missing_twitter_card",
-            "category": "onpage",
-            "severity": "notice",
-            "penalty": 2,
-            "difficulty": "easy",
-            "description": "Twitter Card non trovata o incompleta.",
-            "suggested_fix": "Aggiungi meta tag twitter:card e twitter:title per ottimizzare la condivisione su Twitter."
-        })
-
-    # structured data fast check (schema)
-    tech_flags["structured_data_present"] = bool(scraped.get("structured_data_present"))
-    if not tech_flags["structured_data_present"]:
-        tech_errors.append({
-            "id": "missing_schema",
-            "category": "technical",
-            "severity": "notice",
-            "penalty": 6,
-            "difficulty": "medium",
-            "description": "Nessun JSON-LD / schema.org rilevato.",
-            "suggested_fix": "Aggiungi JSON-LD per articolo/prodotto/localBusiness."
-        })
-
-    # compressione
-    tech_flags["compression"] = bool(scraped.get("compression"))
-    if not tech_flags["compression"]:
-        tech_errors.append({
-            "id": "missing_compression",
-            "category": "performance",
-            "severity": "notice",
-            "penalty": 2,
-            "difficulty": "easy",
-            "description": "La compressione (gzip/br) non è abilitata nella risposta.",
-            "suggested_fix": "Abilita la compressione GZIP o Brotli sul server web per migliorare la velocità."
-        })
-
-    # security headers sample: if the response headers were passed in scraped (prefer), check them
-    headers = scraped.get("response_headers") or {}
-    sec = security_headers_from_response_headers(headers)
-    tech_flags["security_headers"] = sec
-    if not sec.get("x_frame_options") or not sec.get("x_content_type_options"):
-        tech_errors.append({
-            "id": "missing_security_headers",
-            "category": "security",
-            "severity": "notice",
-            "penalty": 4,
-            "difficulty": "easy",
-            "description": "Header di sicurezza (X-Frame-Options / X-Content-Type-Options) mancanti.",
-            "suggested_fix": "Imposta header di sicurezza per proteggere il sito."
-        })
+        sec = security_headers_from_response_headers(headers)
+        tech_flags["security_headers"] = sec
+        if not sec.get("x_frame_options") or not sec.get("x_content_type_options"):
+            tech_errors.append({
+                "id": "missing_security_headers",
+                "category": "security",
+                "severity": "notice",
+                "penalty": 4,
+                "difficulty": "easy",
+                "description": "Header di sicurezza (X-Frame-Options / X-Content-Type-Options) mancanti.",
+                "suggested_fix": "Imposta header di sicurezza per proteggere il sito."
+            })
+    else:
+        tech_flags["compression"] = None
+        tech_flags["security_headers"] = None
 
     return {"technical_flags": tech_flags, "technical_errors": tech_errors}

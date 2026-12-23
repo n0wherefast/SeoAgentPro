@@ -28,11 +28,11 @@
 
 ## 📖 Panoramica
 
-**SEO-PRO** è una piattaforma open-source full-stack per l'audit SEO professionale, potenziata dall'intelligenza artificiale. Combina scraping web avanzato, 22+ regole di analisi SEO, competitor intelligence e generazione di report AI in un'unica dashboard moderna e interattiva.
+**SEO-Agent** è una piattaforma open-source full-stack per l'audit SEO professionale, potenziata dall'intelligenza artificiale. Combina scraping web avanzato, 22+ regole di analisi SEO, competitor intelligence e generazione di report AI in un'unica dashboard moderna e interattiva.
 
 Supporta **4 provider LLM** intercambiabili a runtime: **OpenAI** (GPT-4o), **Anthropic** (Claude), **Mistral/Devstral** e **Ollama** (Llama 3.3, modelli locali). Basta selezionare il provider dal selettore nella dashboard.
 
-Progettata per **agenzie SEO**, **freelancer**, **developer** e **marketer**, SEO-PRO trasforma ore di audit manuale in scansioni automatiche in tempo reale con fix tecnici pronti all'uso.
+Progettata per **agenzie SEO**, **freelancer**, **developer** e **marketer**, SEO-Agent trasforma ore di audit manuale in scansioni automatiche in tempo reale con fix tecnici pronti all'uso.
 
 ### ✨ Caratteristiche Principali
 
@@ -53,46 +53,43 @@ Progettata per **agenzie SEO**, **freelancer**, **developer** e **marketer**, SE
 
 ## 🎯 Modalità di Scansione
 
-```
-┌──────────────────────────────────────────────┐
-│                         SEO-PRO Scan Modes   │
-├──────────────┬───────────────┬───────────────┤
-│   ⚡ Quick    │   🔍 Full     │  🤖 Advanced 
-│   ~5 sec     │   ~30 sec     │   ~60 sec     │  
-├──────────────┼───────────────┼───────────────┼
-│ ✅ Scraping  │ ✅ Scraping    │ ✅ Scraping │       
-│ ✅ On-page   │ ✅ On-page     │ ✅ On-page  │           
-│ ✅ Technical │ ✅ Technical   │ ✅ Technical │ 
-│ ✅ Score     │ ✅ Performance │ ✅ Performance │ 
-│              │ ✅ Authority   │ ✅ Competitors │ 
-│              │ ✅ AI AutoFix  │ ✅ AI Fixes    │ 
-│              │ ✅ AI Schema   │ ✅ AI Report   │ 
-│              │ ✅ AI Roadmap  │ ✅ Sitemap     │ 
-│              │ ✅ Keywords    │              │ 
-└──────────────┴───────────────┴───────────────┴───
-```
+| | ⚡ Quick | 🔍 Full | 🤖 Advanced |
+|---|---|---|---|
+| Durata indicativa | ~10 s | ~30-60 s | ~60 s |
+| Scraping (requests → Playwright per pagine JS) | ✅ | ✅ | ✅ |
+| Regole on-page + check tecnici | ✅ | ✅ | ✅ |
+| Performance (PageSpeed) | ✅ | ✅ | ✅ |
+| Authority stimata | ✅ | ✅ | |
+| Sitemap | | ✅ | ✅ |
+| Sicurezza (API key esposte, mixed content) | | | ✅ |
+| AI: AutoFix, Schema, Content, Roadmap | | ✅ | |
+| Keyword target + confronto competitor + strategia AI | | ✅ | |
+| Competitor discovery (Tavily/Serper) + fix AI + report | | | ✅ |
+| Salvataggio per la AI Chat (RAG) | ✅ | ✅ | ✅ |
+
+Tutte le modalità usano **lo stesso motore di punteggio** ([seo_rules.py](backend/app/modules/seo_rules.py)): ogni categoria parte da 100 e perde le penalità dei suoi problemi, le categorie senza problemi valgono 100 e il punteggio finale è la media pesata. Lo stesso sito ottiene quindi lo stesso score in ogni modalità (a parità di problemi rilevati).
 
 ---
 
 ## 🧩 Architettura
 
 ```
-SEO-PRO/
+SEO-Agent/
 ├── backend/                        # 🐍 FastAPI Backend
 │   ├── app/
 │   │   ├── main.py                 # Entry point + CORS + routers + startup indexing
-│   │   ├── core/                   # Config, LLM Factory, Cache, RAG
+│   │   ├── core/                   # LLM Factory, RAG, sicurezza
 │   │   │   ├── llm_factory.py      # Multi-provider LLM factory (OpenAI/Anthropic/Mistral/Ollama)
 │   │   │   ├── vector_store.py     # ChromaDB singleton + OpenAI Embeddings
 │   │   │   ├── knowledge_indexer.py# SEO Knowledge Base indexer + query (34 documenti)
-│   │   │   ├── cache_manager.py    # LRU cache per risposte LLM
+│   │   │   ├── security.py         # API key opzionale per gli endpoint admin
 │   │   │   └── async_helpers.py    # Thread pool per keyword extraction
 │   │   ├── modules/                # Business logic
-│   │   │   ├── scraper.py          # Smart scraping (requests → HTTPX → Playwright)
-│   │   │   ├── seo_detection_unified.py  # 22+ regole SEO con penalità pesate
-│   │   │   ├── seo_rules.py        # Scoring engine con pesi per categoria
-│   │   │   ├── seo_technical.py    # Check tecnici (robots, sitemap, HTTPS, headers)
-│   │   │   ├── graph_agent.py      # Orchestrator workflow (4 modalità)
+│   │   │   ├── scraper.py          # Smart scraping (requests → Playwright) con cache 5 min
+│   │   │   ├── seo_detection_unified.py  # Regole on-page (dati estratti dall'HTML)
+│   │   │   ├── seo_rules.py        # Motore di punteggio unico per tutte le modalità
+│   │   │   ├── seo_technical.py    # Check di rete (robots, sitemap, HTTPS, status, header)
+│   │   │   ├── graph_agent.py      # Orchestrator dell'audit Advanced (stream SSE)
 │   │   │   ├── graph_tools.py      # SEO extraction + competitor discovery
 │   │   │   ├── ai_fix_agents.py    # Fix tecnici AI con RAG context augmentation
 │   │   │   ├── scan_store.py       # Persiste scansioni in ChromaDB per RAG
@@ -102,8 +99,8 @@ SEO-PRO/
 │   │   │   ├── ai_roadmap_agent.py # Roadmap strategica con priorità
 │   │   │   ├── ai_strategy_agent.py# Strategia competitiva AI
 │   │   │   ├── authority_engine.py # Authority scoring
-│   │   │   ├── agents/             # AI Agents (BaseAgent ABC, ReAct, Authority, Keyword)
 │   │   │   └── competitor/         # Competitor module (ranking, radar, keywords, clustering)
+│   │   ├── utils/                  # validators + safe_http (anti-SSRF) + helper SSE
 │   │   └── routes/                 # API endpoints
 │   │       ├── scan.py             # Quick scan
 │   │       ├── scan_full.py        # Full scan + scan_store integration
@@ -140,7 +137,7 @@ SEO-PRO/
                     ┌──────────────────────────────────────┤
                     ▼                                      ▼
              [Smart Scraper]                       [AI Agents (Multi-LLM)]
-             requests → HTTPX                      OpenAI / Anthropic /
+             requests                              OpenAI / Anthropic /
              → Playwright                          Mistral / Ollama
                     │                          ┌───────────┤───────────┐
                     ▼                          ▼           ▼           ▼
@@ -172,86 +169,70 @@ SEO-PRO/
 
 ### Prerequisiti
 
-- **Python** 3.11+ 
-- **Node.js** 18+
-- **OpenAI API Key** ([ottieni qui](https://platform.openai.com/api-keys))
-- **Playwright** (opzionale, per scraping JS-rendered pages)
+- **Python** 3.11+ (testato con 3.13)
+- **Node.js** 20+
+- Facoltativo: **OpenAI API Key** (o Anthropic / Mistral / Ollama locale) per le funzioni AI. Senza chiavi l'app parte comunque: le scansioni funzionano e le sezioni AI mostrano che il provider non è configurato.
 
-### 1. Clona il Repository
+### Windows (PowerShell)
 
-```bash
-git clone https://github.com/tuo-utente/seo-pro.git
-cd seo-pro
+```powershell
+.\setup.ps1    # una volta: venv, dipendenze, Playwright Chromium, npm install, crea backend\.env
+.\start.ps1    # avvia backend (porta 8000) e frontend (porta 3000) in due finestre
 ```
 
-### 2. Setup Backend
+Poi aggiungi le tue chiavi in `backend\.env` (vedi [backend/.env.example](backend/.env.example)).
+
+### Manuale (qualsiasi OS)
 
 ```bash
-# Crea virtual environment
-python -m venv venv
-source venv/bin/activate    # Linux/Mac
-# venv\Scripts\activate     # Windows
-
-# Installa dipendenze
-pip install -r backend/requirements.txt
-
-# (Opzionale) Installa Playwright per scraping avanzato
-pip install playwright
-playwright install chromium
-
-# Configura variabili d'ambiente
-cp backend/.env.example backend/.env
-# Modifica backend/.env con le tue API keys
-```
-
-### 3. Configura Environment Variables
-
-Crea il file `backend/.env`:
-
-```env
-# ── LLM Provider (scegli uno) ──
-LLM_PROVIDER=openai                  # openai | anthropic | mistral | ollama
-LLM_MODEL=gpt-4o-mini                # oppure: claude-sonnet-4-20250514, devstral-small-2505, llama3.3
-
-# ── API Keys (configura quelli che usi) ──
-OPENAI_API_KEY=sk-your-key-here
-ANTHROPIC_API_KEY=sk-ant-your-key-here
-
-# ── Ollama (modelli locali, nessuna API key necessaria) ──
-OLLAMA_BASE_URL=http://localhost:
-
-# Opzionale — per competitor discovery
-TAVILY_API_KEY=tvly-your-key-here
-
-# Opzionale — per PageSpeed Insights
-PAGESPEED_API_KEY=your-key-here
-```
-
-### 4. Setup Frontend
-
-```bash
-cd frontend/seo-dashboard
-npm install
-
-# Configura API backend URL
-echo "NEXT_PUBLIC_BACKEND_API=http://127.0.0.1:8000/api" > .env.local
-```
-
-### 5. Avvia i Server
-
-```bash
-# Terminal 1 — Backend
+# Backend
 cd backend
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python -m playwright install chromium
+cp .env.example .env               # poi inserisci le API key
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
-# Terminal 2 — Frontend
+# Frontend (secondo terminale)
 cd frontend/seo-dashboard
+npm install
+cp .env.example .env.local         # NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000/api
 npm run dev
 ```
 
-### 6. Accedi alla Dashboard
+Apri **[http://localhost:3000](http://localhost:3000)**. Documentazione API interattiva: **[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)**.
 
-Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
+### Variabili d'ambiente principali
+
+| Variabile | Uso |
+|---|---|
+| `LLM_PROVIDER`, `LLM_MODEL` | Provider iniziale (`anthropic`, `openai`, `google`, `omniroute`, `mistral`, `ollama`) e modello. Si cambiano anche dalla pagina **Impostazioni** |
+| `OPENAI_API_KEY` | LLM OpenAI e **embedding per RAG/Chat** |
+| `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OMNIROUTE_API_KEY`, `MISTRAL_API_KEY`, `OLLAMA_BASE_URL` | Altri provider (alternativa alla pagina Impostazioni) |
+| `LLM_SETTINGS_PATH` | File dove la pagina Impostazioni salva le chiavi (default `backend/data/llm_settings.json`, ignorato da git) |
+| `TAVILY_API_KEY`, `SERPER_API_KEY` | Ricerca competitor (Advanced) |
+| `PAGESPEED_API_KEY` | Google PageSpeed (senza chiave la quota è minima) |
+| `ADMIN_API_KEY` | Se impostata, cambio LLM e upload PDF richiedono l'header `X-API-Key` |
+| `RATE_LIMIT_PER_MINUTE`, `CORS_ORIGINS` | Limite richieste per IP, origini frontend ammesse |
+
+### Impostazioni AI (provider e API key)
+
+Dalla pagina **Impostazioni** (`/settings`) puoi scegliere il provider AI e inserire la tua API key senza toccare file `.env`.
+Preset inclusi: **Claude (Anthropic)**, **OpenAI**, **Google Gemini**, **OmniRoute** (gateway OpenAI-compatibile, default `http://localhost:20128/v1`), più Mistral e Ollama.
+Ogni scheda offre: salvataggio chiave, modello (anche personalizzato), test della connessione, caricamento dei modelli (OmniRoute) e attivazione.
+
+- Le chiavi sono salvate sul server in `backend/data/llm_settings.json` (in chiaro, escluso da git) e non tornano mai al browser. Una chiave salvata ha priorità su quella in `.env`.
+- La configurazione è **condivisa** da tutti gli utenti dell'istanza: se la esponi oltre localhost imposta `ADMIN_API_KEY`.
+- Gli **embedding per RAG/Chat usano sempre OpenAI**: serve una chiave OpenAI anche se il provider attivo è un altro.
+- Il provider `lmstudio` è stato rimosso: usa OmniRoute (o qualsiasi endpoint OpenAI-compatibile).
+
+### Test e controlli
+
+```bash
+cd backend && python -m pytest tests          # 70 test: SSRF, impostazioni LLM, punteggio, regole, avvio app
+cd frontend/seo-dashboard && npm run lint && npm run typecheck && npm run build
+```
 
 ---
 
@@ -260,8 +241,11 @@ Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
 | Endpoint | Metodo | Tipo | Descrizione |
 |----------|--------|------|-------------|
 | `/api/health` | GET | JSON | Health check del server (include stato RAG e LLM provider attivo) |
-| `/api/llm/config` | GET | JSON | Restituisce provider/modello attivo e opzioni disponibili |
-| `/api/llm/config` | POST | JSON | Cambia provider/modello LLM a runtime |
+| `/api/llm/config` | GET | JSON | Provider/modello attivo e preset (le chiavi non vengono mai restituite, solo `••••ultime4`) |
+| `/api/llm/config` | POST | JSON | Imposta il provider attivo (richiede `X-API-Key` se `ADMIN_API_KEY` è impostata) |
+| `/api/llm/providers/{id}` | PUT | JSON | Salva API key, base URL e modello di un provider (admin) |
+| `/api/llm/providers/{id}/test` | POST | JSON | Prova la connessione con un prompt minimo (admin) |
+| `/api/llm/providers/{id}/models` | POST | JSON | Elenca i modelli del provider (OpenAI-compatibili, es. OmniRoute) (admin) |
 | `/api/quick-scan?url=...` | GET | SSE Stream | Scansione rapida con streaming |
 | `/api/scan-full/stream?url=...&competitor_url=...&keywords=...` | GET | SSE Stream | Scansione completa con competitor |
 | `/api/agent-scan` | POST | JSON | Audit avanzato orchestrato |
@@ -269,6 +253,9 @@ Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
 | `/api/chat` | POST | SSE Stream | **AI Chat con RAG** — streaming token-by-token |
 | `/api/chat/history?conversation_id=...` | GET | JSON | Cronologia conversazione |
 | `/api/chat/clear` | POST | JSON | Cancella cronologia conversazione |
+| `/api/chat/scans` | GET | JSON | Scansioni recenti salvate per la chat |
+| `/api/chat/upload-pdf` | POST | JSON | Indicizza un PDF per la chat (richiede `X-API-Key` se configurata) |
+| `/api/chat/documents` | GET | JSON | PDF caricati |
 
 ---
 
@@ -282,7 +269,6 @@ Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
 | **ChromaDB** | Vector database persistente per RAG |
 | **OpenAI Embeddings** | text-embedding-3-small per retrieval |
 | **BeautifulSoup** + **lxml** | HTML parsing e scraping |
-| **HTTPX** | HTTP client asincrono |
 | **Playwright** | Browser-based scraping (JS rendering) |
 | **scikit-learn** | TF-IDF keyword clustering |
 | **Tavily Search** | Competitor discovery |
@@ -300,7 +286,7 @@ Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
 
 ---
 
-## 📊 Cosa Analizza SEO-PRO
+## 📊 Cosa Analizza SEO-Agent
 
 ### 22+ Regole SEO Implementate
 
@@ -309,10 +295,10 @@ Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
 | **Meta & Title** | Title (missing/short/long), Meta description (missing/short/long), Meta robots |
 | **Content** | H1 (missing/multiple/mismatch), Heading hierarchy, Content length, Keyword density |
 | **Technical** | HTTPS, Canonical, Robots.txt, Sitemap.xml, Viewport, Lang attribute |
-| **Images** | ALT text missing, Image optimization |
+| **Images** | ALT text missing |
 | **Social** | Open Graph tags, Twitter Card |
-| **Links** | Internal links count, External links, Broken links |
-| **Performance** | Page size, Script count, Compression (gzip/br) |
+| **Links** | Internal links count (www e sottodominio principale considerati interni) |
+| **Performance** | PageSpeed score + Core Web Vitals, Page size, Compression (gzip/br) |
 | **Security** | API key exposure, Mixed content, Security headers |
 | **Schema** | JSON-LD structured data |
 
@@ -334,7 +320,6 @@ Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
 - [x] Quick Scan con SSE streaming
 - [x] Full Scan con competitor + keywords
 - [x] Advanced AI Audit orchestrato
-- [x] Autonomous Mode (ReAct agent)
 - [x] PDF export client-side
 - [x] SEO Knowledge Base
 - [x] **RAG Phase 1**: Knowledge Base indicizzata in ChromaDB + context augmentation su AI fixes
@@ -355,7 +340,7 @@ Apri **[http://localhost:3000](http://localhost:3000)** nel browser.
 
 ## � RAG Architecture (Retrieval-Augmented Generation)
 
-SEO-PRO utilizza un sistema RAG a due livelli per potenziare la qualità delle risposte AI:
+SEO-Agent utilizza un sistema RAG a due livelli per potenziare la qualità delle risposte AI:
 
 ### Phase 1 — Knowledge Base RAG
 - **34 documenti SEO** indicizzati in ChromaDB (fondamenti, tecnica, contenuti, performance, sicurezza, strategie avanzate, strumenti)

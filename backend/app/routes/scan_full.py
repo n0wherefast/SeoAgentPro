@@ -1,33 +1,27 @@
-
-
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse, Response
-from app.modules.scraper import smart_scrape_url
-from app.modules.seo_detection_unified import detect_seo_issues_unified
-from app.modules.seo_technical import run_technical_checks
-from app.modules.competitor.lighthouse_client import run_performance_engine
-from app.modules.authority_engine import run_authority_engine
-from app.modules.seo_rules import SEOScoringEngine
-from app.modules.competitor.ranking import rank_competitor, compute_simple_scores
-from app.modules.competitor.radar import radar_payload
-from app.utils.validators import validate_url
-import os
-import json
-import time
 import asyncio
 import logging
 import re
-import itertools
+from urllib.parse import urlparse
 
-# Lazy imports for AI modules (imported only when needed)
-# This reduces startup time and memory footprint for simple scans
+from fastapi import APIRouter, HTTPException
+
+from app.modules.scraper import smart_scrape_url
+from app.modules.seo_detection_unified import detect_seo_issues_unified
+from app.modules.seo_technical import run_technical_checks, analyze_sitemap
+from app.modules.competitor.lighthouse_client import run_performance_engine
+from app.modules.authority_engine import run_authority_engine
+from app.modules.seo_rules import compute_seo_score
+from app.modules.competitor.ranking import rank_competitor
+from app.modules.competitor.radar import radar_payload
+from app.utils.validators import validate_url
+from app.utils.sse import sse, sse_response
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Global SSE event counter
-_sse_counter = itertools.count(1)
+MAX_KEYWORDS = 20
+
 
 # =========================
 # 🔹 KEYWORD ANALYSIS HELPER
@@ -39,23 +33,24 @@ def analyze_keyword_presence(scraped: dict, keywords: list) -> dict:
     """
     if not keywords or not scraped:
         return {"keywords": [], "summary": "No keywords to analyze"}
-    
+
+    headings = scraped.get("headings") or {}
     title = (scraped.get("title") or "").lower()
     meta_desc = (scraped.get("meta_description") or "").lower()
-    h1_list = [h.lower() for h in (scraped.get("h1") or [])]
-    h2_list = [h.lower() for h in (scraped.get("h2") or [])]
+    h1_list = [h.lower() for h in (headings.get("h1") or [])]
+    h2_list = [h.lower() for h in (headings.get("h2") or [])]
     paragraphs = " ".join(scraped.get("paragraphs") or []).lower()
-    alt_texts = " ".join(scraped.get("images_alt") or []).lower()
+    alt_texts = " ".join((img.get("alt") or "") for img in (scraped.get("images") or [])).lower()
     url = (scraped.get("url") or "").lower()
-    
+
     results = []
     total_found = 0
-    
+
     for kw in keywords:
         kw_lower = kw.lower().strip()
         if not kw_lower:
             continue
-            
+
         presence = {
             "keyword": kw,
             "in_title": kw_lower in title,
@@ -63,12 +58,11 @@ def analyze_keyword_presence(scraped: dict, keywords: list) -> dict:
             "in_h1": any(kw_lower in h for h in h1_list),
             "in_h2": any(kw_lower in h for h in h2_list),
             "in_content": kw_lower in paragraphs,
-            "in_url": kw_lower in url,
+            "in_url": kw_lower.replace(" ", "-") in url or kw_lower in url,
             "in_alt_text": kw_lower in alt_texts,
-            "content_count": len(re.findall(re.escape(kw_lower), paragraphs))
+            "content_count": len(re.findall(re.escape(kw_lower), paragraphs)),
         }
-        
-        # Calculate score (0-100) based on presence
+
         score = 0
         if presence["in_title"]: score += 25
         if presence["in_meta_description"]: score += 20
@@ -77,325 +71,215 @@ def analyze_keyword_presence(scraped: dict, keywords: list) -> dict:
         if presence["in_content"]: score += 15
         if presence["in_url"]: score += 5
         if presence["in_alt_text"]: score += 5
-        
+
         presence["optimization_score"] = min(score, 100)
         presence["status"] = "optimized" if score >= 60 else "needs_work" if score >= 30 else "missing"
-        
         if score > 0:
             total_found += 1
-        
         results.append(presence)
-    
+
     return {
         "keywords": results,
         "total_keywords": len(keywords),
         "keywords_found": total_found,
         "coverage_percent": round(total_found / len(keywords) * 100) if keywords else 0,
-        "summary": f"{total_found}/{len(keywords)} keywords trovate nel contenuto"
+        "summary": f"{total_found}/{len(keywords)} keywords trovate nel contenuto",
     }
+
+
+def _enrich_for_ranking(scraped: dict, technical: dict, perf_score, url: str) -> dict:
+    flags = technical.get("technical_flags", {})
+    return {
+        **scraped,
+        "performance_score": perf_score,
+        "canonical": scraped.get("canonical"),
+        "robots_txt_found": flags.get("robots_txt_found"),
+        "sitemap_found": flags.get("sitemap_found"),
+        "https": flags.get("https", url.startswith("https")),
+    }
+
+
+async def _keyword_comparison(scraped: dict, competitor_scraped: dict) -> dict:
+    from app.core.async_helpers import parallel_keyword_analysis
+    from app.modules.competitor.keyword_clustering import cluster_keywords
+
+    my_text = " ".join(scraped.get("paragraphs") or [])
+    comp_text = " ".join(competitor_scraped.get("paragraphs") or [])
+    my_keywords, comp_keywords = await parallel_keyword_analysis(my_text, comp_text, top_k=50)
+
+    my_kw_set = {kw["kw"] for kw in my_keywords if isinstance(kw, dict)}
+    comp_kw_set = {kw["kw"] for kw in comp_keywords if isinstance(kw, dict)}
+    overlap = sorted(my_kw_set & comp_kw_set)
+    gap = sorted(comp_kw_set - my_kw_set)
+    clusters = await asyncio.to_thread(cluster_keywords, sorted(my_kw_set | comp_kw_set), 6)
+
+    return {
+        "your_keywords": my_keywords[:20],
+        "competitor_keywords": comp_keywords[:20],
+        "keyword_overlap": overlap[:20],
+        "keyword_gap": gap[:20],
+        "clusters": clusters,
+    }
+
 
 # =========================
 # 🔹 STREAMING SSE VERSION
 # =========================
 @router.get("/scan-full/stream")
 async def scan_full_stream(
-    request: Request,
     url: str,
     competitor_url: str | None = None,
-    keywords: str | None = None
+    keywords: str | None = None,
 ):
-    # Parse keywords from comma-separated string
-    target_keywords = [k.strip() for k in (keywords or "").split(",") if k.strip()]
+    target_keywords = [k.strip()[:100] for k in (keywords or "").split(",") if k.strip()][:MAX_KEYWORDS]
 
-    # Validate URLs
     try:
-        url = validate_url(url)
+        url = await asyncio.to_thread(validate_url, url)
         if competitor_url:
-            competitor_url = validate_url(competitor_url)
+            competitor_url = await asyncio.to_thread(validate_url, competitor_url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    
+
     async def event_generator():
         try:
-            # Log parameters per debug
-            logger.info(f"🔍 SCAN-FULL START: url={url}, competitor_url={competitor_url}, keywords={target_keywords}")
-            
+            logger.info("SCAN-FULL START: url=%s competitor=%s keywords=%s", url, competitor_url, target_keywords)
+
             # 1) SCRAPE
-            scraped = smart_scrape_url(url)
+            scraped = await asyncio.to_thread(smart_scrape_url, url)
+            if scraped.get("error"):
+                yield sse("scan_error", {"message": scraped["error"]})
+                return
+            scraped.pop("html_content", None)
             yield sse("scrape", scraped)
 
-            # 3) TECHNICAL
-            technical = run_technical_checks(scraped, url)
-            technical_errors = technical["technical_errors"]
-            # Unisci i campi tecnici a scraped per la detection
-            scraped.update(technical["technical_flags"])
-
-            # 2) ONPAGE ERRORS (using unified detection)
-            onpage_errors = detect_seo_issues_unified(scraped)
+            # 2) ON-PAGE + TECHNICAL
+            onpage_errors = await asyncio.to_thread(detect_seo_issues_unified, scraped)
             yield sse("onpage_errors", onpage_errors)
 
-            # 2.5) KEYWORD TARGET ANALYSIS (if keywords provided)
-            if target_keywords:
-                keyword_presence = analyze_keyword_presence(scraped, target_keywords)
-                yield sse("keyword_analysis", keyword_presence)
-
+            technical = await asyncio.to_thread(run_technical_checks, scraped, url)
             yield sse("technical", technical)
 
-            # 3b) SITEMAP ANALYSIS (come in agent_scan)
-            from app.modules.seo_technical import analyze_sitemap
-            sitemap_url = technical.get("sitemap_url")
+            if target_keywords:
+                yield sse("target_keyword_analysis", analyze_keyword_presence(scraped, target_keywords))
+
+            # 3) SITEMAP
+            sitemap_url = technical["technical_flags"].get("sitemap_url")
             if sitemap_url:
-                sitemap_data = analyze_sitemap(sitemap_url)
-                yield sse("sitemap_analysis", sitemap_data)
+                sitemap_data = await asyncio.to_thread(analyze_sitemap, sitemap_url)
             else:
-                yield sse("sitemap_analysis", {
+                sitemap_data = {
                     "sitemap_url": None,
                     "is_index": False,
                     "total_urls": 0,
                     "urls": [],
                     "invalid": [],
-                    "errors": ["Nessuna sitemap trovata per questo sito."]
-                })
+                    "errors": ["Nessuna sitemap trovata per questo sito."],
+                }
+            yield sse("sitemap_analysis", sitemap_data)
 
             # 4) PERFORMANCE
-            perf_score = None
-            try:
-                performance = run_performance_engine(url)
-                perf_score = performance.get("performance_score")
-                logger.info(f"PERFORMANCE: score={perf_score}")
-            except Exception as e:
-                logger.error(f"PERFORMANCE failed: {e}")
-                performance = {"performance_score": None, "metrics": {}, "error": str(e)}
+            performance = await asyncio.to_thread(run_performance_engine, url)
+            perf_score = performance.get("performance_score")
             yield sse("performance", performance)
 
             # 5) AUTHORITY
-            try:
-                authority = run_authority_engine(scraped, None)
-                auth_score = authority.get("your_authority")
-                logger.info(f"AUTHORITY: score={auth_score}")
-            except Exception as e:
-                logger.error(f"AUTHORITY failed: {e}")
-                authority = {"your_authority": None, "competitor_authority": None, "error": str(e)}
+            authority = await asyncio.to_thread(run_authority_engine, scraped, None)
             yield sse("authority", authority)
 
             # 6) SEO SCORE
-            all_errors = technical_errors + onpage_errors
-            seo_engine = SEOScoringEngine(all_errors, performance_score=perf_score)
-            seo_score = seo_engine.generate_output()
+            all_errors = technical["technical_errors"] + onpage_errors
+            seo_score = compute_seo_score(all_errors, performance_score=perf_score)
             yield sse("seo_score", seo_score)
 
-            # 7) AI MODULES (lazy loaded)
-            try:
-                from app.modules.ai_fix_agents import generate_autofix_report
-                ai_autofix = generate_autofix_report(all_errors, scraped)
-                yield sse("ai_autofix", ai_autofix)
-            except Exception as e:
-                logger.error(f"❌ ai_autofix failed: {e}")
-                yield sse("ai_autofix", f"AutoFix generation failed: {str(e)[:200]}")
+            # 7) AI MODULES (each returns Markdown, or an error message on failure)
+            from app.modules.ai_fix_agents import generate_autofix_report
+            from app.modules.ai_schema_agent import generate_schema
+            from app.modules.ai_content_expander import expand_content
+            from app.modules.ai_roadmap_agent import generate_roadmap
 
-            try:
-                from app.modules.ai_schema_agent import generate_schema
-                ai_schema = generate_schema(scraped)
-                yield sse("ai_schema", ai_schema)
-            except Exception as e:
-                logger.error(f"❌ ai_schema failed: {e}")
-                yield sse("ai_schema", f"Schema generation failed: {str(e)[:200]}")
+            ai_autofix = await asyncio.to_thread(generate_autofix_report, all_errors, scraped)
+            yield sse("ai_autofix", ai_autofix)
+            ai_schema = await asyncio.to_thread(generate_schema, scraped)
+            yield sse("ai_schema", ai_schema)
+            ai_expanded = await asyncio.to_thread(expand_content, scraped, target_keywords)
+            yield sse("ai_expanded_content", ai_expanded)
+            ai_roadmap = await asyncio.to_thread(generate_roadmap, all_errors, scraped)
+            yield sse("ai_roadmap", ai_roadmap)
 
-            try:
-                from app.modules.ai_content_expander import expand_content
-                ai_expanded = expand_content(scraped, target_keywords)
-                yield sse("ai_expanded_content", ai_expanded)
-            except Exception as e:
-                logger.error(f"❌ ai_expanded_content failed: {e}")
-                yield sse("ai_expanded_content", f"Content expansion failed: {str(e)[:200]}")
-
-            try:
-                from app.modules.ai_roadmap_agent import generate_roadmap
-                ai_roadmap = generate_roadmap(all_errors, scraped)
-                logger.info("AI_ROADMAP generated successfully")
-                yield sse("ai_roadmap", ai_roadmap)
-            except Exception as e:
-                logger.error(f"ai_roadmap failed: {type(e).__name__}: {e}", exc_info=True)
-                yield sse("ai_roadmap", f"Roadmap generation failed: {str(e)[:200]}")
-
-            # 8) COMPETITOR ANALYSIS (optional - lazy loaded)
-            ranking = None
-            radar = None
-            keyword_analysis = None
-            ai_strategy = None
-            
+            # 8) COMPETITOR ANALYSIS (optional)
             if competitor_url:
-                logger.info(f"✅ COMPETITOR ANALYSIS STARTED for {competitor_url}")
-                competitor_scraped = smart_scrape_url(competitor_url)
-                
-                # Arricchisci scraped con dati aggiuntivi per ranking
-                enriched_scraped = {
-                    **scraped,
-                    "performance_score": perf_score,
-                    "canonical": technical.get("canonical"),
-                    "robots_txt_found": technical.get("robots_txt_found"),
-                    "sitemap_found": technical.get("sitemap_found"),
-                    "https": url.startswith("https"),
-                    "links": scraped.get("links", []),
-                }
-                
-                # Anche per competitor, esegui technical checks
-                comp_technical = run_technical_checks(competitor_scraped, competitor_url)
-                try:
-                    comp_performance = run_performance_engine(competitor_url)
-                    comp_perf_score = comp_performance.get("performance_score")
-                except Exception:
-                    comp_perf_score = None
-                
-                enriched_competitor = {
-                    **competitor_scraped,
-                    "performance_score": comp_perf_score,
-                    "canonical": comp_technical.get("canonical"),
-                    "robots_txt_found": comp_technical.get("robots_txt_found"),
-                    "sitemap_found": comp_technical.get("sitemap_found"),
-                    "https": competitor_url.startswith("https"),
-                    "links": competitor_scraped.get("links", []),
-                }
-                
-                # 8a) Compute scores and ranking
-                my_scores = compute_simple_scores(enriched_scraped)
-                comp_scores = compute_simple_scores(enriched_competitor)
-                ranking = rank_competitor(enriched_scraped, enriched_competitor)
-                yield sse("ranking", ranking)
-                
-                # 8b) Radar
-                radar = radar_payload(my_scores, comp_scores)
-                yield sse("radar", radar)
-                
-                # 8c) Keyword analysis (lazy import + parallelized)
-                try:
-                    from app.modules.competitor.keyword_clustering import cluster_keywords
-                    from app.core.async_helpers import parallel_keyword_analysis
-                    
-                    my_text = " ".join(scraped.get("paragraphs", []) or [])
-                    comp_text = " ".join(competitor_scraped.get("paragraphs", []) or [])
-                    
-                    # Run keyword extraction in parallel via asyncio
+                competitor_scraped = await asyncio.to_thread(smart_scrape_url, competitor_url)
+                if competitor_scraped.get("error"):
+                    yield sse("competitor_error", {"message": competitor_scraped["error"]})
+                else:
+                    competitor_scraped.pop("html_content", None)
+                    comp_technical = await asyncio.to_thread(run_technical_checks, competitor_scraped, competitor_url)
+                    comp_performance = await asyncio.to_thread(run_performance_engine, competitor_url)
+
+                    enriched_mine = _enrich_for_ranking(scraped, technical, perf_score, url)
+                    enriched_comp = _enrich_for_ranking(
+                        competitor_scraped, comp_technical, comp_performance.get("performance_score"), competitor_url
+                    )
+
+                    ranking = rank_competitor(enriched_mine, enriched_comp)
+                    yield sse("ranking", ranking)
+                    radar = radar_payload(ranking["my_scores"], ranking["comp_scores"])
+                    yield sse("radar", radar)
+
                     try:
-                        my_keywords, comp_keywords = asyncio.run(
-                            parallel_keyword_analysis(my_text, comp_text, top_k=50)
-                        )
-                    except RuntimeError:
-                        # Fallback if asyncio.run() fails (e.g., already in async context)
-                        from app.modules.competitor.keyword_extractor import extract_keywords_advanced
-                        my_keywords = extract_keywords_advanced(my_text, top_k=50)
-                        comp_keywords = extract_keywords_advanced(comp_text, top_k=50)
-                    
-                    my_kw_set = {kw["kw"] for kw in my_keywords if isinstance(kw, dict)}
-                    comp_kw_set = {kw["kw"] for kw in comp_keywords if isinstance(kw, dict)}
-                    
-                    overlap = list(my_kw_set.intersection(comp_kw_set))
-                    gap = list(comp_kw_set - my_kw_set)
-                    
-                    # 8d) Clustering
-                    combined_keywords = list(my_kw_set.union(comp_kw_set))
-                    clusters = cluster_keywords(combined_keywords, n_clusters=6)
-                    
-                    keyword_analysis = {
-                        "your_keywords": my_keywords[:20],
-                        "competitor_keywords": comp_keywords[:20],
-                        "keyword_overlap": overlap[:20],
-                        "keyword_gap": gap[:20],
-                        "clusters": clusters
-                    }
+                        keyword_analysis = await _keyword_comparison(scraped, competitor_scraped)
+                    except Exception as e:
+                        logger.error("keyword_analysis failed: %s", e)
+                        keyword_analysis = {"error": str(e)[:200], "keyword_gap": [], "keyword_overlap": [], "clusters": {}}
                     yield sse("keyword_analysis", keyword_analysis)
-                except Exception as e:
-                    logger.error(f"❌ keyword_analysis failed: {e}")
-                    yield sse("keyword_analysis", {"error": str(e)[:200]})
-                    gap = []
-                    overlap = []
-                    clusters = []
-                
-                # 8e) AI Strategy (lazy import)
-                try:
+
                     from app.modules.ai_strategy_agent import generate_strategy
-                    compare_payload = {
-                        "ranking": ranking,
-                        "radar": radar,
-                        "keyword_gap": gap,
-                        "keyword_overlap": overlap,
-                        "clusters": clusters
-                    }
-                    
-                    ai_strategy = generate_strategy(
-                        scan=scraped,
-                        competitor=competitor_scraped,
-                        compare=compare_payload
+                    ai_strategy = await asyncio.to_thread(
+                        generate_strategy,
+                        {
+                            "ranking": ranking,
+                            "radar": radar,
+                            "keyword_gap": keyword_analysis.get("keyword_gap", []),
+                            "keyword_overlap": keyword_analysis.get("keyword_overlap", []),
+                            "clusters": keyword_analysis.get("clusters", {}),
+                        },
                     )
                     yield sse("ai_strategy", ai_strategy)
-                except Exception as e:
-                    logger.error(f"❌ ai_strategy failed: {e}")
-                    yield sse("ai_strategy", f"Strategy generation failed: {str(e)[:200]}")
 
-            # 9) STORE SCAN RESULTS IN RAG
-            stored_scan_id = None
+            # 9) STORE IN RAG
+            scan_id = None
             try:
                 from app.modules.scan_store import store_scan_result
-                from urllib.parse import urlparse as _urlparse
-                stored_scan_id = store_scan_result(
+                scan_id = await asyncio.to_thread(
+                    store_scan_result,
                     url=url,
                     scraped=scraped,
                     errors=all_errors,
                     seo_score=seo_score,
                     technical=technical,
-                    performance=performance if 'performance' in dir() else None,
-                    authority=authority if 'authority' in dir() else None,
-                    ai_autofix=ai_autofix if isinstance(ai_autofix, str) else None,
-                    ai_roadmap=ai_roadmap if isinstance(ai_roadmap, str) else None,
+                    performance=performance,
+                    authority=authority,
+                    ai_autofix=ai_autofix,
+                    ai_schema=ai_schema,
+                    ai_roadmap=ai_roadmap,
                 )
-                logger.info("📦 Scan stored in RAG: scan_id=%s", stored_scan_id)
             except Exception as e:
                 logger.error("Failed to store scan in RAG: %s", e)
 
-            # 10) DONE — include scan_id so frontend can reference it in chat
-            done_payload = {"status": "completed"}
-            if stored_scan_id:
-                from urllib.parse import urlparse as _urlparse2
-                done_payload["scan_id"] = stored_scan_id
-                done_payload["domain"] = _urlparse2(url).netloc
-                done_payload["url"] = url
+            # 10) DONE
+            done_payload = {
+                "status": "completed",
+                "domain": urlparse(url).netloc,
+                "url": url,
+                "seo_score": seo_score["score"],
+            }
+            if scan_id:
+                done_payload["scan_id"] = scan_id
             yield sse("done", done_payload)
-            logger.info("✅ SCAN-FULL COMPLETED")
+            logger.info("SCAN-FULL COMPLETED")
 
         except Exception as e:
-            logger.error(f"❌ ERROR in scan_full_stream: {str(e)}", exc_info=True)
-            yield sse("error", {"message": str(e)})
+            logger.error("ERROR in scan_full_stream: %s", e, exc_info=True)
+            yield sse("scan_error", {"message": str(e)})
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        },
-    )
-
-
-# =========================
-# 🔹 HELPER SSE
-# =========================
-def sse(event: str, data):
-    """
-    Formato SSE con event-id e retry per supportare resume dopo disconnessione.
-    """
-    try:
-        event_id = next(_sse_counter)
-        if isinstance(data, str):
-            payload = {"content": data}
-        elif isinstance(data, (dict, list)):
-            payload = data
-        else:
-            payload = {"content": str(data)}
-
-        json_str = json.dumps(payload, ensure_ascii=False)
-        return f"id: {event_id}\nretry: 5000\nevent: {event}\ndata: {json_str}\n\n"
-    except Exception as e:
-        logger.error(f"SSE serialization failed for event '{event}': {e}")
-        fallback = {"content": f"Error in {event}: {str(e)[:100]}"}
-        json_str = json.dumps(fallback, ensure_ascii=False)
-        return f"event: {event}\ndata: {json_str}\n\n"
+    return sse_response(event_generator())

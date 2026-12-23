@@ -1,24 +1,20 @@
-# graph_tools.py (Refactored for LangGraph)
-# Adattato da SEO-AGENT/tools.py
+"""
+SEO data extraction, AI fix generation, security checks and competitor discovery
+shared by all scan modes.
+"""
 
 
 import os
 import re
 import json
 import logging
-from collections import Counter
-from datetime import datetime
-import httpx
 import requests
-from bs4 import BeautifulSoup, Comment
-from dotenv import load_dotenv
+from bs4 import BeautifulSoup
 
 from langchain_tavily import TavilySearch
-from langchain.tools import tool
 from langchain_core.messages import SystemMessage, HumanMessage
-from app.core.llm_factory import get_shared_llm
-from urllib.parse import urljoin
-from app.modules.seo_technical import check_sitemap
+from app.core.llm_factory import get_shared_llm, message_text
+from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -27,13 +23,12 @@ logger = logging.getLogger(__name__)
 # =========================
 
 try:
-    from playwright.sync_api import sync_playwright
+    import playwright.sync_api  # noqa: F401
     PLAYWRIGHT_AVAILABLE = True
 except ImportError:
     PLAYWRIGHT_AVAILABLE = False
     logger.warning("Playwright non trovato. Installalo con 'pip install playwright' e 'playwright install'.")
 
-load_dotenv()
 
 # Tool di ricerca per trovare competitor (lazy init to avoid crash if TAVILY_API_KEY not yet loaded)
 _tavily_search = None
@@ -79,78 +74,52 @@ def _domain_from_url(url: str) -> str:
 
 def fetch_page_playwright(url: str) -> str:
     """Scarica pagina renderizzando JS con Playwright (Headless Chrome)."""
-    # Nota: Ho rimosso il check su PLAYWRIGHT_AVAILABLE per brevità, assumendo sia gestito
+    if not PLAYWRIGHT_AVAILABLE:
+        return "ERROR: Playwright non installato"
     from playwright.sync_api import sync_playwright
-        
+    from app.utils.safe_http import ensure_public_url, is_public_host, UnsafeURLError
+
+    try:
+        ensure_public_url(url)
+    except UnsafeURLError as e:
+        return f"ERROR: {e}"
+
+    def _guard(route):
+        # Blocca qualsiasi richiesta (navigazione, redirect, risorse) verso host non pubblici
+        req_url = route.request.url
+        parsed = urlparse(req_url)
+        if parsed.scheme in ("http", "https") and not is_public_host(parsed.hostname):
+            logger.warning("Playwright: richiesta bloccata verso host non pubblico %s", parsed.hostname)
+            return route.abort()
+        if parsed.scheme not in ("http", "https", "data", "blob"):
+            return route.abort()
+        return route.continue_()
+
     logger.info("Avvio Playwright per: %s", url)
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            context = browser.new_context(
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            )
-            page = context.new_page()
-            page.goto(url, timeout=40000, wait_until="domcontentloaded")
-            
             try:
-                page.wait_for_load_state("networkidle", timeout=5000)
-            except:
-                pass
-            
-            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-            page.wait_for_timeout(1000)
-            
-            content = page.content()
-            browser.close()
-            return content
+                context = browser.new_context(
+                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                )
+                context.route("**/*", _guard)
+                page = context.new_page()
+                page.goto(url, timeout=40000, wait_until="domcontentloaded")
+
+                try:
+                    page.wait_for_load_state("networkidle", timeout=5000)
+                except Exception:
+                    pass
+
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                page.wait_for_timeout(1000)
+
+                return page.content()
+            finally:
+                browser.close()
     except Exception as e:
         return f"ERROR: Playwright failed: {str(e)}"
-
-
-def fetch_page_pure(url: str) -> str:
-    """
-    Approccio HTTPX prioritario (molto più veloce).
-    Se fallisce, prova Playwright (se disponibile).
-    """
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    }
-    
-    try:
-        with httpx.Client(http2=False, follow_redirects=True, timeout=15.0) as client:
-            resp = client.get(url, headers=headers)
-            resp.raise_for_status()
-            html_content = resp.text
-
-            if not html_content:
-                return f"ERROR: Pagina vuota {url}"
-
-            logger.info("Download HTTPX completato. Lunghezza: %d", len(html_content))
-            return html_content
-    except Exception as e:
-        logger.warning("Fetch HTTPX fallito: %s", e)
-
-        # Fallback con requests (più permissivo su alcuni siti)
-        try:
-            resp = requests.get(url, headers=headers, timeout=15)
-            resp.raise_for_status()
-            html_content = resp.text
-            if html_content:
-                logger.info("Download requests completato. Lunghezza: %d", len(html_content))
-                return html_content
-        except Exception as re:
-            logger.warning("Fetch requests fallito: %s", re)
-
-        if PLAYWRIGHT_AVAILABLE:
-            logger.info("Tentativo fallback Playwright...")
-            pw_html = fetch_page_playwright(url)
-            if pw_html and not pw_html.startswith("ERROR:"):
-                logger.info("Download Playwright completato. Lunghezza: %d", len(pw_html))
-                return pw_html
-            return f"ERROR: Impossibile scaricare {url}: {pw_html}"
-        return f"ERROR: Impossibile scaricare {url}: {str(e)}"
-
 
 
 def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response=None) -> dict:
@@ -176,10 +145,8 @@ def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response
     keywords = _get_meta(soup, "keywords")
 
     # CANONICAL
-    canonical = None
-    canonical_tag = soup.find("link", rel="canonical")
-    if canonical_tag:
-        canonical = canonical_tag.get("href")
+    canonical_tags = [t for t in soup.find_all("link", rel="canonical") if t.get("href")]
+    canonical = canonical_tags[0].get("href") if canonical_tags else None
 
     headings = {}
     for i in range(1, 7):
@@ -198,13 +165,16 @@ def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response
     
     # LINKS
     links = []
+    own_host = (urlparse(url).hostname or "").lower().removeprefix("www.")
     for a in soup.find_all("a", href=True):
         href = a.get("href", "")
-        if href and not href.startswith("#") and not href.startswith("javascript:"):
+        if href and not href.startswith(("#", "javascript:", "mailto:", "tel:")):
+            absolute = urljoin(url, href)
+            host = (urlparse(absolute).hostname or "").lower().removeprefix("www.")
             links.append({
-                "href": urljoin(url, href),
+                "href": absolute,
                 "text": a.get_text(strip=True)[:100],
-                "is_external": not urljoin(url, href).startswith(url.split("/")[0] + "//" + url.split("/")[2])
+                "is_external": host != own_host,
             })
     internal_links = [l["href"] for l in links if not l["is_external"]]
     external_links = [l["href"] for l in links if l["is_external"]]
@@ -243,11 +213,12 @@ def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response
             break
             
     # COMPRESSIONE (Richiede l'oggetto response passato come argomento opzionale)
-    compression = False
-    if response and hasattr(response, 'headers'):
+    compression = None
+    response_headers = None
+    if response is not None and hasattr(response, "headers"):
+        response_headers = dict(response.headers)
         encoding = response.headers.get("Content-Encoding", "").lower()
-        if "gzip" in encoding or "br" in encoding or "deflate" in encoding:
-            compression = True
+        compression = any(enc in encoding for enc in ("gzip", "br", "deflate", "zstd"))
 
     og_data = {
         "og:title": _get_property_meta(soup, "og:title"),
@@ -266,10 +237,6 @@ def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response
     if "bootstrap" in html_raw: tech_stack.append("Bootstrap")
     if "jquery" in html_raw: tech_stack.append("jQuery")
 
-    # Check for sitemap
-    sitemap_data = check_sitemap(url)
-    sitemap_url = sitemap_data.get("sitemap_url")
-
     result = {
         "url": url,
         "title": title,
@@ -277,12 +244,12 @@ def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response
         "robots": robots,
         "keywords": keywords,
         "canonical": canonical,
+        "canonical_count": len(canonical_tags),
         "favicon": favicon_url,
-        "sitemap_url": sitemap_url,
         "headings": headings,
         "meta_viewport": meta_viewport,
         "word_count": len(text_content.split()),
-        "text_ratio": len(text_content) / len(html) if len(html) > 0 else 0,
+        "text_ratio": round(100 * len(text_content) / len(html), 2) if len(html) > 0 else 0,
         "images": images_data,
         "paragraphs": paragraphs,
         "links": links,
@@ -290,6 +257,8 @@ def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response
         "html_lang": html_lang,
         "structured_data_present": structured_data_present,
         "compression": compression,
+        "response_headers": response_headers,
+        "status_code": getattr(response, "status_code", None),
         "images_count": len(images_data),
         "missing_alt_count": sum(1 for i in images_data if not i['has_alt']),
         "links_internal": len(internal_links),
@@ -306,15 +275,6 @@ def extract_seo_elements_pure(html: str, url: str, soup: BeautifulSoup, response
 
 
 
-def detect_seo_issues_pure(seo_data: dict) -> list:
-    """
-    Delegated to the unified detection module to avoid code duplication.
-    This wrapper maintains backward compatibility for graph_tools callers.
-    """
-    from app.modules.seo_detection_unified import detect_seo_issues_unified
-    return detect_seo_issues_unified(seo_data)
-
-
 def generate_fixes_pure(
     issues: list,
     user_url: str = "https://example.com",
@@ -325,8 +285,7 @@ def generate_fixes_pure(
     if not issues:
         return []
 
-    llm = get_shared_llm()
-    issues_str = json.dumps(issues, indent=2)
+    issues_str = json.dumps(issues, indent=2, ensure_ascii=False)
     safe_sample = text_sample[:500].replace("\n", " ") if text_sample else "Nessun testo estratto."
 
     system_prompt = f"""Sei un Esperto SEO Tecnico e Sviluppatore Web Senior.
@@ -366,12 +325,12 @@ IMPORTANTE: Rispondi SOLO con l'array JSON. Nessun testo prima o dopo. Nessun ma
     user_prompt = f"PROBLEMI RILEVATI:\n{issues_str}\n\nGenera i fix ora come array JSON puro."
 
     try:
-        from langchain_core.messages import SystemMessage, HumanMessage
+        llm = get_shared_llm()
         response = llm.invoke([
             SystemMessage(content=system_prompt),
             HumanMessage(content=user_prompt),
         ])
-        raw = response.content.strip()
+        raw = message_text(response).strip()
 
         # Try to extract JSON from response (handle markdown code blocks)
         result = _extract_json_list(raw)
@@ -452,30 +411,50 @@ def _extract_json_list(text: str) -> list | None:
     return None
 
 
-def analyze_security_pure(html: str) -> list:
-    """Analizza l'HTML alla ricerca di API Key esposte e problemi di sicurezza."""
+_MIXED_CONTENT_RE = re.compile(
+    r"<(?:script|img|iframe|link|video|audio|source|embed)\b[^>]*\b(?:src|href)\s*=\s*[\"']http://",
+    re.IGNORECASE,
+)
+
+
+def analyze_security_pure(html: str, url: str = "") -> list:
+    """Analizza l'HTML alla ricerca di API Key esposte e risorse HTTP su pagina HTTPS."""
     issues = []
-    
+    if not html:
+        return issues
+
     patterns = {
-        "Google Maps API": r"AIza[0-9A-Za-z-_]{35}",
+        "Google Maps API": r"AIza[0-9A-Za-z\-_]{35}",
         "Mailchimp API": r"[0-9a-f]{32}-us[0-9]{1,2}",
         "Stripe Secret": r"sk_live_[0-9a-zA-Z]+",
-        "AWS Access Key": r"AKIA[0-9A-Z]{16}"
+        "AWS Access Key": r"AKIA[0-9A-Z]{16}",
     }
-    
+
     for name, pattern in patterns.items():
-        found = re.findall(pattern, html)
-        if found:
+        if re.search(pattern, html):
             issues.append({
-                "id": "security_leak", 
-                "category": "security", 
+                "id": "security_leak",
+                "category": "security",
+                "severity": "error",
+                "penalty": 50,
+                "difficulty": "easy",
                 "description": f"⚠️ GRAVE: Esposta chiave {name}. Rimuovila immediatamente dal frontend!",
-                "penalty": 50
+                "suggested_fix": "Sposta la chiave lato server o limitane l'uso per dominio/referrer, poi ruotala.",
             })
-            
-    if "https://" not in html.lower() and "http://" in html.lower():
-        issues.append({"id": "mixed_content", "category": "security", "description": "Rilevati link HTTP non sicuri (Mixed Content)."})
-         
+
+    if url.lower().startswith("https://"):
+        mixed = len(_MIXED_CONTENT_RE.findall(html))
+        if mixed:
+            issues.append({
+                "id": "mixed_content",
+                "category": "security",
+                "severity": "warning",
+                "penalty": min(15, 3 * mixed),
+                "difficulty": "easy",
+                "description": f"{mixed} risorse caricate in HTTP su una pagina HTTPS (Mixed Content).",
+                "suggested_fix": "Carica tutte le risorse (script, immagini, iframe, CSS) via https://.",
+            })
+
     return issues
 
 
@@ -485,8 +464,6 @@ def analyze_competitors_pure(keyword: str, user_url: str, limit: int = 3, seo_da
     Uses scraped page data (title, meta_description, keywords) to build
     sector-specific search queries instead of generic "competitor" lookups.
     """
-    import requests
-
     if not keyword:
         return []
 
@@ -624,23 +601,3 @@ def analyze_competitors_pure(keyword: str, user_url: str, limit: int = 3, seo_da
             except Exception as e:
                 logger.warning("Serper failed: %s", e)
     return results_data[:limit]
-
-
-def calculate_seo_score(issues: list) -> int:
-    """Calcola un punteggio da 0 a 100 basato sulla gravità dei problemi."""
-    score = 100
-    for i in issues:
-        penalty = i.get("penalty", 5)
-        cat = i.get("category", "").lower()
-        if "critical" in cat: 
-            penalty = 20
-        elif "security" in cat: 
-            penalty = 30
-        elif "technical" in cat: 
-            penalty = 10
-        elif "content" in cat: 
-            penalty = 5
-        
-        score -= penalty
-        
-    return max(0, score)

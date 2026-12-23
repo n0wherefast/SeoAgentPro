@@ -48,6 +48,4 @@ def extract_keywords_advanced(text: str, top_k=20):
     # keep top_k
     top = scores.most_common(top_k)
     return [{"kw": k, "score": float(v)} for k, v in top]
-# alias per compatibilità con il router
-def extract_keywords(text: str, top_k=20):
-    return extract_keywords_advanced(text, top_k=top_k)
+

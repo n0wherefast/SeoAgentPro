@@ -1,18 +1,9 @@
-import json
 import logging
-import os
-import re
 
-from app.core.llm_factory import get_shared_llm
-from app.core.cache_manager import hash_input
+from app.core.llm_factory import get_shared_llm, message_text
 from langchain_core.prompts import ChatPromptTemplate
-from dotenv import load_dotenv
-from functools import lru_cache
-from typing import List, Dict, Any
 
 logger = logging.getLogger(__name__)
-
-load_dotenv()
 
 
 def _retrieve_rag_context(query: str, n_results: int = 3) -> str:
@@ -38,77 +29,6 @@ def _retrieve_rag_context(query: str, n_results: int = 3) -> str:
     except Exception as e:
         logger.debug("RAG retrieval skipped: %s", e)
         return ""
-
-# Cache for LLM responses - reduces costs for repeated scans
-_fix_response_cache = {}
-
-
-@lru_cache(maxsize=100)
-def _cached_ai_fix_impl(error_hash: str, page_hash: str, error_str: str, page_str: str) -> str:
-    """
-    Cached implementation of AI fix generation.
-    Uses hashes as cache keys for efficiency.
-    """
-    llm = get_shared_llm()
-    
-    FIX_PROMPT = ChatPromptTemplate.from_messages([
-        ("system",
-         "Sei un auditor SEO senior. "
-         "Analizza problemi SEO e genera una soluzione tecnica breve, precisa e applicabile."
-         "Rispondi SEMPRE con questo formato:\n\n"
-         "IDEA: spiegazione breve\n"
-         "FIX: snippet di codice o azione precisa\n"
-         "PRIORITA: alta / media / bassa\n"
-        ),
-        ("user",
-         "Errore:\n{error}\n\n"
-         "Contenuto pagina analizzato:\n{page_data}\n\n"
-         "Genera il fix ora."
-        )
-    ])
-    
-    messages = FIX_PROMPT.format_messages(
-        error=error_str,
-        page_data=page_str
-    )
-    result = llm.invoke(messages)
-    return result.content
-
-
-
-# ==================== SINGLE FIX PROMPT ====================
-FIX_PROMPT = ChatPromptTemplate.from_messages([
-    ("system",
-     "Sei un auditor SEO senior. "
-     "Analizza problemi SEO e genera una soluzione tecnica breve, precisa e applicabile."
-     "Rispondi SEMPRE con questo formato:\n\n"
-     "IDEA: spiegazione breve\n"
-     "FIX: snippet di codice o azione precisa\n"
-     "PRIORITA: alta / media / bassa\n"
-    ),
-    ("user",
-     "Errore:\n{error}\n\n"
-     "Contenuto pagina analizzato:\n{page_data}\n\n"
-     "Genera il fix ora."
-    )
-])
-
-
-def generate_ai_fix(error: dict, page_data: dict) -> str:
-    """
-    Generate a fix for a single SEO error with caching.
-    Reduces costs by ~60% for repeated error types.
-    Returns a formatted fix string.
-    """
-    # Create cache keys from input data
-    error_str = str(error)[:500]
-    page_str = str(page_data)[:500]
-    error_hash = hash_input(error_str)
-    page_hash = hash_input(page_str)
-    
-    # Use cached implementation (LRU cache will handle duplicates)
-    return _cached_ai_fix_impl(error_hash, page_hash, error_str, page_str)
-
 
 # ==================== AUTOFIX REPORT PROMPT ====================
 AUTOFIX_PROMPT = ChatPromptTemplate.from_messages([
@@ -209,130 +129,7 @@ def generate_autofix_report(errors: list, page_data: dict) -> str:
             rag_context=rag_context
         )
         res = llm.invoke(messages)
-        return res.content
+        return message_text(res)
     except Exception as e:
         logger.error("generate_autofix_report failed: %s", e)
         return f"AutoFix report generation failed: {str(e)[:200]}"
-
-
-# ==================== GENERATE FIX SUGGESTIONS (STRUCTURED JSON) ====================
-
-FIX_SUGGESTIONS_PROMPT = ChatPromptTemplate.from_messages([
-    ("system",
-     """Sei un esperto SEO tecnico. Analizza i problemi SEO e genera soluzioni strutturate.
-Lo stack tecnologico del sito è: {tech_stack}
-
-{rag_context}
-
-Per OGNI problema, rispondi con un array JSON valido contenente oggetti con questa struttura esatta:
-{{
-    "issue_id": "nome breve del problema",
-    "explanation": "spiegazione di cosa fare e perché",
-    "code_snippet": "codice pronto per lo stack {tech_stack} — HTML/PHP/JSX/Liquid ecc. a seconda dello stack"
-}}
-
-REGOLE:
-- Rispondi SOLO con l'array JSON, nessun testo prima o dopo
-- I code_snippet DEVONO essere compatibili con lo stack {tech_stack}
-- code_snippet può essere vuoto "" se non c'è codice da mostrare
-- Mantieni le spiegazioni brevi e pratiche
-- Massimo 10 fix"""
-    ),
-    ("user",
-     """PROBLEMI SEO RILEVATI:
-{issues}
-
-DATI PAGINA:
-- URL: {url}
-- Title: {title}
-- Description: {description}
-- Stack: {tech_stack}
-
-Genera l'array JSON con i fix specifici per lo stack {tech_stack}."""
-    )
-])
-
-
-def generate_fix_suggestions(issues: List[Dict], page_data: Dict) -> List[Dict[str, Any]]:
-    """
-    Generate structured fix suggestions for SEO issues.
-    Returns a list of fix objects with issue_id, explanation, and code_snippet.
-    """
-    try:
-        if not issues:
-            return []
-        
-        # Limit issues to process
-        issues_to_process = issues[:15]
-        
-        # Format issues for prompt
-        issues_text = "\n".join([
-            f"- {issue.get('type', 'unknown')}: {issue.get('message', str(issue))[:200]}"
-            for issue in issues_to_process
-        ])
-        
-        # Extract page info
-        url = page_data.get("url", "N/A") if page_data else "N/A"
-        title = page_data.get("title", "N/A") if page_data else "N/A"
-        description = page_data.get("meta_description", "N/A") if page_data else "N/A"
-        tech_stack = page_data.get("tech_stack", "HTML/Custom") if page_data else "HTML/Custom"
-        
-        # RAG: retrieve relevant SEO knowledge
-        rag_query = f"SEO fix per: {issues_text[:200]}"
-        rag_context_raw = _retrieve_rag_context(rag_query, n_results=3)
-        rag_context = (
-            f"CONTESTO dalla Knowledge Base SEO:\n{rag_context_raw}"
-            if rag_context_raw else ""
-        )
-        
-        llm = get_shared_llm()
-        messages = FIX_SUGGESTIONS_PROMPT.format_messages(
-            issues=issues_text,
-            url=url,
-            title=title,
-            description=description,
-            tech_stack=tech_stack,
-            rag_context=rag_context
-        )
-        
-        result = llm.invoke(messages)
-        content = result.content.strip()
-        
-        # Extract JSON from response (handle markdown code blocks)
-        if "```json" in content:
-            content = content.split("```json")[1].split("```")[0].strip()
-        elif "```" in content:
-            content = content.split("```")[1].split("```")[0].strip()
-        
-        # Parse JSON
-        fixes = json.loads(content)
-        
-        # Validate structure
-        if not isinstance(fixes, list):
-            fixes = [fixes]
-        
-        validated_fixes = []
-        for fix in fixes:
-            validated_fixes.append({
-                "issue_id": fix.get("issue_id", "SEO Issue"),
-                "explanation": fix.get("explanation", ""),
-                "code_snippet": fix.get("code_snippet", "")
-            })
-        
-        logger.info("generate_fix_suggestions: Generated %d fixes", len(validated_fixes))
-        return validated_fixes
-        
-    except json.JSONDecodeError as e:
-        logger.error("generate_fix_suggestions JSON parse error: %s", e)
-        # Fallback: generate simple fixes from issues
-        return [
-            {
-                "issue_id": issue.get("type", f"Issue {i+1}"),
-                "explanation": issue.get("message", str(issue))[:300],
-                "code_snippet": ""
-            }
-            for i, issue in enumerate(issues[:10])
-        ]
-    except Exception as e:
-        logger.error("generate_fix_suggestions failed: %s", e)
-        return []

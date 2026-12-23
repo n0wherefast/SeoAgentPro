@@ -7,17 +7,19 @@ GET /api/chat/scans — List recent scans for context selection.
 POST /api/chat/upload-pdf — Upload PDF report for RAG indexing.
 """
 
+import asyncio
 import json
 import logging
 import hashlib
 from typing import Optional
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Depends, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.modules.chat_agent import chat_stream, get_conversation_history, clear_conversation
+from app.core.security import require_admin_key
 
 logger = logging.getLogger(__name__)
 
@@ -26,13 +28,13 @@ router = APIRouter()
 
 class ChatRequest(BaseModel):
     message: str
-    conversation_id: str = "default"
-    scan_id: Optional[str] = None
-    domain: Optional[str] = None
+    conversation_id: str = Field(default="default", max_length=200)
+    scan_id: Optional[str] = Field(default=None, max_length=100)
+    domain: Optional[str] = Field(default=None, max_length=255)
 
 
 class ClearRequest(BaseModel):
-    conversation_id: str = "default"
+    conversation_id: str = Field(default="default", max_length=200)
 
 
 @router.post("/chat")
@@ -93,7 +95,7 @@ async def clear_history(req: ClearRequest):
 
 
 @router.get("/chat/scans")
-async def list_recent_scans(limit: int = 20):
+async def list_recent_scans(limit: int = Query(default=20, ge=1, le=100)):
     """
     List recent scans stored in RAG for chat context selection.
     Returns unique scans with scan_id, domain, url, date, score.
@@ -104,10 +106,10 @@ async def list_recent_scans(limit: int = 20):
         if collection.count() == 0:
             return {"scans": []}
 
+        # Chroma has no ORDER BY: fetch overview docs, then sort by date here
         results = collection.get(
             where={"section": "overview"},
             include=["metadatas"],
-            limit=limit,
         )
 
         scans = []
@@ -168,7 +170,7 @@ def _chunk_text(text: str, chunk_size: int = 1500, overlap: int = 200) -> list[s
     return chunks
 
 
-@router.post("/chat/upload-pdf")
+@router.post("/chat/upload-pdf", dependencies=[Depends(require_admin_key)])
 async def upload_pdf_for_rag(
     file: UploadFile = File(...),
     label: str = Form(""),
@@ -190,7 +192,7 @@ async def upload_pdf_for_rag(
         raise HTTPException(status_code=400, detail="File PDF vuoto o corrotto.")
 
     try:
-        text, num_pages = _extract_pdf_text(content)
+        text, num_pages = await asyncio.to_thread(_extract_pdf_text, content)
     except Exception as e:
         logger.error("PDF extraction failed: %s", e)
         raise HTTPException(status_code=400, detail=f"Impossibile leggere il PDF: {str(e)[:200]}")
@@ -208,7 +210,7 @@ async def upload_pdf_for_rag(
         collection = get_collection("uploaded_documents")
         embeddings = get_embeddings()
 
-        doc_id = hashlib.md5(content[:1000]).hexdigest()[:16]
+        doc_id = hashlib.sha256(content).hexdigest()[:16]  # whole file: PDF headers are often identical
         doc_label = label.strip() or file.filename or "report.pdf"
         upload_date = datetime.now(timezone.utc).isoformat()
 
@@ -227,8 +229,9 @@ async def upload_pdf_for_rag(
             for i in range(len(chunks))
         ]
 
-        vectors = embeddings.embed_documents(chunks)
-        collection.upsert(
+        vectors = await asyncio.to_thread(embeddings.embed_documents, chunks)
+        await asyncio.to_thread(
+            collection.upsert,
             ids=ids,
             documents=chunks,
             metadatas=metadatas,
