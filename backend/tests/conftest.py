@@ -20,7 +20,11 @@ def isolated_llm_settings(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LLM_SETTINGS_PATH", str(tmp_path / "llm_settings.json"))
     monkeypatch.setenv("APP_DATA_DIR", str(tmp_path / "appdata"))  # AI cache + chat history DB
+    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "chroma"))  # never touch the real vector DB
+    from app.core import vector_store
+    vector_store.reset_chroma_client()
     from app.core.llm_factory import reset_llm_instances
     reset_llm_instances()
     yield
     reset_llm_instances()
+    vector_store.reset_chroma_client()

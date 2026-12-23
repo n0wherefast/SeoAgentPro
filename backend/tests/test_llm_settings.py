@@ -316,3 +316,17 @@ def test_legacy_settings_file_is_moved_out_of_the_project(monkeypatch, tmp_path)
 
     assert llm_settings.get_api_key("anthropic") == (FAKE_KEY, "settings")
     assert target.exists() and not legacy.exists()
+
+
+def test_legacy_chroma_dir_is_moved_out_of_the_project(monkeypatch, tmp_path):
+    from app.core import vector_store
+
+    legacy = tmp_path / "project" / "backend" / "chroma_data"
+    legacy.mkdir(parents=True)
+    (legacy / "chroma.sqlite3").write_bytes(b"db")
+    monkeypatch.delenv("CHROMA_PERSIST_DIR", raising=False)
+    monkeypatch.setattr(vector_store, "LEGACY_CHROMA_DIR", legacy)
+
+    target = vector_store.chroma_persist_dir()
+    assert target == llm_settings.user_data_dir() / "chroma_data"
+    assert (target / "chroma.sqlite3").read_bytes() == b"db" and not legacy.exists()

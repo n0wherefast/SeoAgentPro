@@ -212,7 +212,8 @@ Apri **[http://localhost:3000](http://localhost:3000)**. Documentazione API inte
 | `EMBEDDING_PROVIDER` | `auto` (default), `openai`, `google`, `local` |
 | `LLM_MAX_TOKENS` | Limite di output per **tutti** i provider (default 4096; i modelli "reasoning" ricevono un budget maggiore) |
 | `AI_CACHE_TTL_HOURS` | Le risposte AI per lo stesso prompt e modello vengono riutilizzate per N ore (default 24, `0` = disattiva) |
-| `APP_DATA_DIR` | Cartella dati utente (impostazioni, cache AI, cronologia chat). Default come sopra, fuori dal progetto |
+| `APP_DATA_DIR` | Cartella dati utente (impostazioni, cache AI, cronologia chat, database vettoriale). Default come sopra, fuori dal progetto |
+| `CHROMA_PERSIST_DIR` | Posizione del database ChromaDB (default `<cartella dati utente>/chroma_data`; un vecchio `backend/chroma_data` viene spostato lì in automatico) |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OMNIROUTE_API_KEY`, `MISTRAL_API_KEY`, `OLLAMA_BASE_URL` | Altri provider (alternativa alla pagina Impostazioni) |
 | `LLM_SETTINGS_PATH` | File dove la pagina Impostazioni salva le chiavi. Default fuori dal progetto: `%LOCALAPPDATA%\SeoAgentPro\llm_settings.json` (Windows), `~/Library/Application Support/SeoAgentPro` (macOS), `~/.config/seo-agent-pro` (Linux) |
 | `TAVILY_API_KEY`, `SERPER_API_KEY` | Ricerca competitor (Advanced) |
@@ -235,6 +236,7 @@ Ogni scheda offre: salvataggio chiave, modello (anche personalizzato), test dell
 ### Dati locali, cache e sicurezza
 
 - **Cache AI:** rifare la scansione della stessa pagina con lo stesso modello non ripaga gli stessi report (vedi `AI_CACHE_TTL_HOURS`).
+- **Database vettoriale (scansioni, PDF, knowledge base):** fuori dal progetto, nella cartella dati utente, così i testi indicizzati non finiscono in OneDrive né vicino a git.
 - **Cronologia AI Chat:** salvata in SQLite (`seo_agent.db` nella cartella dati utente), sopravvive ai riavvii; le conversazioni inattive da oltre 30 giorni vengono eliminate.
 - **Istanza singola:** scansioni, PDF caricati e configurazione sono condivisi da chi usa la stessa istanza. Non è un'app multi-utente.
 - **Contenuti dei siti analizzati:** vengono passati all'AI come dati non fidati (avviso anti prompt-injection nei prompt, contesto RAG delimitato). È una mitigazione, non una garanzia: rileggi sempre i report.

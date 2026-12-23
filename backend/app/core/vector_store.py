@@ -5,6 +5,7 @@ All modules should use get_vector_store() / get_embeddings() instead of creating
 """
 
 import os
+import shutil
 import logging
 from typing import Optional
 from pathlib import Path
@@ -18,21 +19,52 @@ logger = logging.getLogger(__name__)
 
 _chroma_client: Optional[chromadb.ClientAPI] = None
 
-# Persistent storage directory (relative to backend/)
-CHROMA_PERSIST_DIR = str(Path(__file__).resolve().parent.parent.parent / "chroma_data")
+# Older versions kept the database inside the project (synced by OneDrive, next to git)
+LEGACY_CHROMA_DIR = Path(__file__).resolve().parent.parent.parent / "chroma_data"
+
+
+def chroma_persist_dir() -> Path:
+    """
+    Where ChromaDB lives: CHROMA_PERSIST_DIR, else <user data dir>/chroma_data (outside the
+    project: it holds scanned-page text and uploaded PDFs). A database left in the old
+    location is moved there the first time; if that fails (e.g. files in use), it is used in place.
+    """
+    custom = os.getenv("CHROMA_PERSIST_DIR", "").strip()
+    if custom:
+        return Path(custom)
+    target = llm_settings.user_data_dir() / "chroma_data"
+    if LEGACY_CHROMA_DIR.is_dir() and any(LEGACY_CHROMA_DIR.iterdir()):
+        if target.exists():
+            logger.warning(
+                "Vecchio database Chroma ignorato in %s (in uso: %s): eliminalo se non serve.",
+                LEGACY_CHROMA_DIR, target,
+            )
+        else:
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(LEGACY_CHROMA_DIR), str(target))
+                logger.info("Database Chroma spostato fuori dal progetto: %s", target)
+            except OSError as e:
+                logger.warning("Impossibile spostare %s (%s): lo uso dov'è.", LEGACY_CHROMA_DIR, e)
+                return LEGACY_CHROMA_DIR
+    return target
 
 
 def get_chroma_client() -> chromadb.ClientAPI:
-    """
-    Get the singleton persistent ChromaDB client.
-    Data is stored in backend/chroma_data/ for persistence across restarts.
-    """
+    """Singleton persistent ChromaDB client (see chroma_persist_dir for the location)."""
     global _chroma_client
     if _chroma_client is None:
-        os.makedirs(CHROMA_PERSIST_DIR, exist_ok=True)
-        _chroma_client = chromadb.PersistentClient(path=CHROMA_PERSIST_DIR)
-        logger.info("ChromaDB persistent client initialized at %s", CHROMA_PERSIST_DIR)
+        path = chroma_persist_dir()
+        path.mkdir(parents=True, exist_ok=True)
+        _chroma_client = chromadb.PersistentClient(path=str(path))
+        logger.info("ChromaDB persistent client initialized at %s", path)
     return _chroma_client
+
+
+def reset_chroma_client() -> None:
+    """Forget the cached client (tests, or after changing CHROMA_PERSIST_DIR)."""
+    global _chroma_client
+    _chroma_client = None
 
 
 # ── Embeddings ────────────────────────────────────────────────────────────────
