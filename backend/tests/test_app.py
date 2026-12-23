@@ -47,3 +47,19 @@ def test_admin_key_protects_llm_switch(client, monkeypatch):
     assert client.post("/api/llm/config", json={"provider": "ollama"}).status_code == 401
     r = client.post("/api/llm/config", json={"provider": "ollama"}, headers={"X-API-Key": "secret"})
     assert r.status_code == 200 and r.json()["provider"] == "ollama"
+
+
+def test_cors_preflight_allows_put_for_provider_settings():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    r = TestClient(app).options(
+        "/api/llm/providers/omniroute",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type,x-api-key",
+        },
+    )
+    assert r.status_code == 200
+    assert "PUT" in r.headers["access-control-allow-methods"]
