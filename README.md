@@ -211,10 +211,10 @@ Apri **[http://localhost:3000](http://localhost:3000)**. Documentazione API inte
 | `OPENAI_API_KEY` | LLM OpenAI ed embedding per RAG/Chat (preferiti se presenti) |
 | `EMBEDDING_PROVIDER` | `auto` (default), `openai`, `google`, `local` |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OMNIROUTE_API_KEY`, `MISTRAL_API_KEY`, `OLLAMA_BASE_URL` | Altri provider (alternativa alla pagina Impostazioni) |
-| `LLM_SETTINGS_PATH` | File dove la pagina Impostazioni salva le chiavi (default `backend/data/llm_settings.json`, ignorato da git) |
+| `LLM_SETTINGS_PATH` | File dove la pagina Impostazioni salva le chiavi. Default fuori dal progetto: `%LOCALAPPDATA%\SeoAgentPro\llm_settings.json` (Windows), `~/Library/Application Support/SeoAgentPro` (macOS), `~/.config/seo-agent-pro` (Linux) |
 | `TAVILY_API_KEY`, `SERPER_API_KEY` | Ricerca competitor (Advanced) |
 | `PAGESPEED_API_KEY` | Google PageSpeed (senza chiave la quota è minima) |
-| `ADMIN_API_KEY` | Se impostata, cambio LLM e upload PDF richiedono l'header `X-API-Key` |
+| `ADMIN_API_KEY` | Se impostata, impostazioni AI e upload PDF richiedono l'header `X-API-Key`. Se non impostata, sono consentiti **solo dal computer del backend** (localhost) |
 | `RATE_LIMIT_PER_MINUTE`, `CORS_ORIGINS` | Limite richieste per IP, origini frontend ammesse |
 
 ### Impostazioni AI (provider e API key)
@@ -223,15 +223,16 @@ Dalla pagina **Impostazioni** (`/settings`) puoi scegliere il provider AI e inse
 Preset inclusi: **Claude (Anthropic)**, **OpenAI**, **Google Gemini**, **OmniRoute** (gateway OpenAI-compatibile, default `http://localhost:20128/v1`), più Mistral e Ollama.
 Ogni scheda offre: salvataggio chiave, modello (anche personalizzato), test della connessione, caricamento dei modelli (OmniRoute) e attivazione.
 
-- Le chiavi sono salvate sul server in `backend/data/llm_settings.json` (in chiaro, escluso da git) e non tornano mai al browser. Una chiave salvata ha priorità su quella in `.env`.
-- La configurazione è **condivisa** da tutti gli utenti dell'istanza: se la esponi oltre localhost imposta `ADMIN_API_KEY`.
+- Le chiavi sono salvate sul computer del backend, **fuori dalla cartella del progetto** (così non finiscono in git né in OneDrive/Dropbox), in chiaro e mai rimandate al browser. Un vecchio `backend/data/llm_settings.json` viene spostato lì automaticamente. Una chiave salvata ha priorità su quella in `.env`.
+- Tieni il `.env` con le chiavi fuori da cartelle sincronizzate, oppure usa solo la pagina Impostazioni.
+- La configurazione è **condivisa** da tutti gli utenti dell'istanza. Senza `ADMIN_API_KEY` si modifica solo da localhost (le richieste via reverse proxy contano come remote): per gestirla da un altro dispositivo imposta `ADMIN_API_KEY`.
 - **RAG/Chat funzionano con ogni provider.** Gli embedding sono indipendenti dal provider di chat: OpenAI se c'è una chiave OpenAI, altrimenti Google, altrimenti un embedder **locale offline** (senza chiavi né rete, più lessicale che semantico). Si può forzare con `EMBEDDING_PROVIDER=openai|google|local`. Ogni embedder usa collezioni Chroma separate: cambiandolo, scansioni e PDF indicizzati con il precedente non sono più consultabili (la knowledge base SEO si reindicizza da sola).
 - Il provider `lmstudio` è stato rimosso: usa OmniRoute (o qualsiasi endpoint OpenAI-compatibile).
 
 ### Test e controlli
 
 ```bash
-cd backend && python -m pytest tests          # 74 test: SSRF, impostazioni LLM, punteggio, regole, avvio app
+cd backend && python -m pytest tests          # 88 test: SSRF, impostazioni LLM, punteggio, regole, avvio app
 cd frontend/seo-dashboard && npm run lint && npm run typecheck && npm run build
 ```
 
@@ -243,7 +244,7 @@ cd frontend/seo-dashboard && npm run lint && npm run typecheck && npm run build
 |----------|--------|------|-------------|
 | `/api/health` | GET | JSON | Health check del server (include stato RAG e LLM provider attivo) |
 | `/api/llm/config` | GET | JSON | Provider/modello attivo e preset (le chiavi non vengono mai restituite, solo `••••ultime4`) |
-| `/api/llm/config` | POST | JSON | Imposta il provider attivo (richiede `X-API-Key` se `ADMIN_API_KEY` è impostata) |
+| `/api/llm/config` | POST | JSON | Imposta il provider attivo (admin: `X-API-Key` se `ADMIN_API_KEY` è impostata, altrimenti solo localhost) |
 | `/api/llm/providers/{id}` | PUT | JSON | Salva API key, base URL e modello di un provider (admin) |
 | `/api/llm/providers/{id}/test` | POST | JSON | Prova la connessione con un prompt minimo (admin) |
 | `/api/llm/providers/{id}/models` | POST | JSON | Elenca i modelli del provider (OpenAI-compatibili, es. OmniRoute) (admin) |

@@ -115,6 +115,16 @@ export default function SettingsPage() {
         )}
       </section>
 
+      {config.config_locked && (
+        <section className="rounded-2xl border border-rose-500/40 bg-rose-500/5 p-4 text-sm text-rose-200">
+          <h2 className="font-semibold">Modifiche bloccate da questo dispositivo</h2>
+          <p className="text-xs text-rose-200/80 mt-1">
+            Il backend accetta modifiche alle impostazioni AI solo dal computer su cui è in esecuzione. Per
+            gestirle da remoto imposta <code>ADMIN_API_KEY</code> nel backend e riavvialo.
+          </p>
+        </section>
+      )}
+
       {config.admin_key_required && (
         <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
           <h2 className="text-sm font-semibold text-amber-200">Chiave amministratore richiesta</h2>
@@ -160,10 +170,10 @@ export default function SettingsPage() {
           cronologia scansioni e i PDF indicizzati con quello precedente non sono più consultabili.
         </p>
         <p>
-          <strong className="text-slate-300">Dove vengono salvate le chiavi:</strong> sul server di questa app, in
-          un file locale non versionato (<code>backend/data/llm_settings.json</code>). Non vengono mai rimandate al
-          browser e la configurazione è condivisa da chiunque usi questa istanza: non esporla in rete senza{" "}
-          <code>ADMIN_API_KEY</code>.
+          <strong className="text-slate-300">Dove vengono salvate le chiavi:</strong> sul computer che esegue il
+          backend, nella cartella dati dell&apos;utente (Windows: <code>%LOCALAPPDATA%\SeoAgentPro</code>), fuori
+          dal progetto: non finiscono in git né in OneDrive. Non vengono mai rimandate al browser. Senza{" "}
+          <code>ADMIN_API_KEY</code> si possono modificare solo da quel computer.
         </p>
       </section>
     </div>

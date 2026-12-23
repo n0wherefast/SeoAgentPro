@@ -13,13 +13,12 @@ when ADMIN_API_KEY is set (see app.core.security).
 
 import asyncio
 import logging
-import os
 import threading
 import time
 from typing import Optional
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.core import llm_settings
@@ -31,7 +30,7 @@ from app.core.llm_factory import (
     set_provider,
 )
 from app.core.llm_settings import PROVIDERS
-from app.core.security import require_admin_key
+from app.core.security import admin_key_configured, is_local_request, require_admin_key
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +62,7 @@ def _provider_or_404(provider_id: str) -> str:
 
 def _view(provider_id: Optional[str] = None) -> dict:
     info = get_current_provider_info()
-    info["admin_key_required"] = bool(os.getenv("ADMIN_API_KEY", "").strip())
+    info["admin_key_required"] = admin_key_configured()
     return info if provider_id is None else info["providers"][provider_id]
 
 
@@ -81,8 +80,11 @@ def _index_knowledge_base_in_background() -> None:
 
 
 @router.get("/config")
-async def get_llm_config():
-    return _view()
+async def get_llm_config(request: Request):
+    info = _view()
+    # Without ADMIN_API_KEY, changes are accepted only from this machine
+    info["config_locked"] = not admin_key_configured() and not is_local_request(request)
+    return info
 
 
 @router.post("/config", dependencies=[Depends(require_admin_key)])

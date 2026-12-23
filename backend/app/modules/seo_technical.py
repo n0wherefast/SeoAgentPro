@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from urllib.parse import urlparse
 from typing import Dict
 
-from app.utils.safe_http import safe_get, safe_head
+from app.utils.safe_http import MAX_SITEMAP_BYTES, MAX_SMALL_BYTES, safe_get, safe_head
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ def analyze_sitemap(sitemap_url: str, max_urls: int = 10000, timeout: int = 10) 
 
     def _fetch_and_parse(url):
         try:
-            resp = safe_get(url, timeout=timeout)
+            resp = safe_get(url, timeout=timeout, max_bytes=MAX_SITEMAP_BYTES)
             if resp.status_code != 200:
                 errors.append(f"HTTP {resp.status_code} for {url}")
                 return None
@@ -127,7 +127,7 @@ def _safe_head(url: str):
 
 def _safe_get(url: str):
     try:
-        r = safe_get(url, timeout=REQUEST_TIMEOUT)
+        r = safe_get(url, timeout=REQUEST_TIMEOUT, max_bytes=MAX_SMALL_BYTES)
         return {"status_code": r.status_code, "text": r.text, "headers": dict(r.headers), "url": r.url}
     except Exception as e:
         return {"error": str(e)}

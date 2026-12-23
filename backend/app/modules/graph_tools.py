@@ -77,7 +77,7 @@ def fetch_page_playwright(url: str) -> str:
     if not PLAYWRIGHT_AVAILABLE:
         return "ERROR: Playwright non installato"
     from playwright.sync_api import sync_playwright
-    from app.utils.safe_http import ensure_public_url, is_public_host, UnsafeURLError
+    from app.utils.safe_http import MAX_HTML_BYTES, ensure_public_url, is_public_host, UnsafeURLError
 
     try:
         ensure_public_url(url)
@@ -109,13 +109,16 @@ def fetch_page_playwright(url: str) -> str:
 
                 try:
                     page.wait_for_load_state("networkidle", timeout=5000)
-                except Exception:
-                    pass
+                except Exception as e:  # busy pages never go idle: carry on with what loaded
+                    logger.debug("networkidle not reached for %s: %s", url, e)
 
                 page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                 page.wait_for_timeout(1000)
 
-                return page.content()
+                html = page.content()
+                if len(html) > MAX_HTML_BYTES:
+                    return f"ERROR: pagina troppo grande ({len(html) // 1024} KB, max {MAX_HTML_BYTES // 1024} KB)"
+                return html
             finally:
                 browser.close()
     except Exception as e:

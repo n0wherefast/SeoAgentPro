@@ -113,6 +113,8 @@ export interface LLMConfig {
   current_provider: string;
   current_model: string;
   admin_key_required: boolean;
+  /** true when ADMIN_API_KEY is unset and this browser is not on the backend machine */
+  config_locked?: boolean;
   providers: Record<string, LLMProviderInfo>;
 }
 

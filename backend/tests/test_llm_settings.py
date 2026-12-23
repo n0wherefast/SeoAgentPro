@@ -208,7 +208,7 @@ def test_rag_roundtrip_works_without_any_api_key(tmp_path, monkeypatch):
 def client():
     from fastapi.testclient import TestClient
     from app.main import app
-    with TestClient(app) as c:
+    with TestClient(app, client=("127.0.0.1", 50000)) as c:
         yield c
 
 
@@ -290,3 +290,29 @@ def test_api_lists_models_from_an_openai_compatible_server(client, monkeypatch):
     assert seen["url"] == "http://localhost:20128/v1/models"
     assert seen["headers"] == {"Authorization": "Bearer omni-key-1234567890"}
     assert client.post("/api/llm/providers/anthropic/models").status_code == 400
+
+
+def test_default_settings_path_is_outside_the_project(monkeypatch, tmp_path):
+    from pathlib import Path
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    path = llm_settings.default_settings_path()
+    project = Path(llm_settings.__file__).resolve().parents[3]
+    assert project not in path.resolve().parents
+    assert path.name == "llm_settings.json"
+
+
+def test_legacy_settings_file_is_moved_out_of_the_project(monkeypatch, tmp_path):
+    import json
+    legacy = tmp_path / "project" / "backend" / "data" / "llm_settings.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(json.dumps({"active": {"provider": "anthropic"}, "providers": {"anthropic": {"api_key": FAKE_KEY}}}))
+    target = tmp_path / "userdir" / "llm_settings.json"
+
+    monkeypatch.delenv("LLM_SETTINGS_PATH", raising=False)
+    monkeypatch.setattr(llm_settings, "LEGACY_SETTINGS_PATH", legacy)
+    monkeypatch.setattr(llm_settings, "default_settings_path", lambda: target)
+    monkeypatch.setattr(llm_settings, "_migration_done", False)
+
+    assert llm_settings.get_api_key("anthropic") == (FAKE_KEY, "settings")
+    assert target.exists() and not legacy.exists()

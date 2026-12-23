@@ -2,8 +2,11 @@
 LLM provider presets and user settings (API keys, base URLs, models).
 
 - PROVIDERS describes the presets shown in the Settings page.
-- Settings chosen by the user are saved in backend/data/llm_settings.json
-  (override the location with LLM_SETTINGS_PATH). The file is git-ignored.
+- Settings chosen by the user are saved OUTSIDE the project folder, in the per-user
+  config directory (Windows: %LOCALAPPDATA%\\SeoAgentPro, macOS: ~/Library/Application
+  Support/SeoAgentPro, Linux: ~/.config/seo-agent-pro), so API keys are never synced by
+  OneDrive/Dropbox or committed. Override with LLM_SETTINGS_PATH. A file left in the
+  old location (backend/data/llm_settings.json) is moved there automatically.
 - API keys are never returned by the API: only a masked hint is exposed.
 - A key saved in the settings wins over the matching environment variable, so
   an existing backend/.env keeps working until the user overrides it.
@@ -17,6 +20,8 @@ import json
 import logging
 import os
 import re
+import shutil
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -125,11 +130,50 @@ _MODEL_RE = re.compile(r"^[A-Za-z0-9._:/@+\-]{1,200}$")
 _lock = threading.RLock()
 
 
+LEGACY_SETTINGS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "llm_settings.json"
+_migration_done = False
+
+
+def default_settings_path() -> Path:
+    """Per-user config directory: outside the project, so not synced with it nor committed."""
+    if sys.platform == "win32":
+        base = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "SeoAgentPro"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support" / "SeoAgentPro"
+    else:
+        base = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "seo-agent-pro"
+    return base / "llm_settings.json"
+
+
+def _migrate_legacy(target: Path) -> None:
+    """Move backend/data/llm_settings.json (older versions) to the per-user location, once."""
+    global _migration_done
+    if _migration_done:
+        return
+    _migration_done = True
+    if not LEGACY_SETTINGS_PATH.exists() or LEGACY_SETTINGS_PATH.resolve() == target.resolve():
+        return
+    if target.exists():
+        logger.warning(
+            "Trovato un vecchio file impostazioni in %s (ignorato: è in uso %s). Eliminalo: contiene API key.",
+            LEGACY_SETTINGS_PATH, target,
+        )
+        return
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(LEGACY_SETTINGS_PATH), str(target))
+        logger.info("Impostazioni AI spostate fuori dalla cartella del progetto: %s", target)
+    except OSError as e:
+        logger.warning("Impossibile spostare %s: %s", LEGACY_SETTINGS_PATH, e)
+
+
 def _settings_path() -> Path:
     custom = os.getenv("LLM_SETTINGS_PATH", "").strip()
     if custom:
         return Path(custom)
-    return Path(__file__).resolve().parent.parent.parent / "data" / "llm_settings.json"
+    path = default_settings_path()
+    _migrate_legacy(path)
+    return path
 
 
 # ── Persistence ────────────────────────────────────────────────────────────

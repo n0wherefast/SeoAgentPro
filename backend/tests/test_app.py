@@ -13,7 +13,7 @@ def client():
     from fastapi.testclient import TestClient
     from app.main import app
 
-    with TestClient(app) as c:
+    with TestClient(app, client=("127.0.0.1", 50000)) as c:
         yield c
 
 
@@ -53,7 +53,7 @@ def test_cors_preflight_allows_put_for_provider_settings():
     from fastapi.testclient import TestClient
     from app.main import app
 
-    r = TestClient(app).options(
+    r = TestClient(app, client=("127.0.0.1", 50000)).options(
         "/api/llm/providers/omniroute",
         headers={
             "Origin": "http://localhost:3000",

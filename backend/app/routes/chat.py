@@ -182,7 +182,7 @@ async def upload_pdf_for_rag(
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Solo file PDF accettati.")
 
-    content = await file.read()
+    content = await file.read(MAX_PDF_SIZE + 1)  # never load more than the limit
     if len(content) > MAX_PDF_SIZE:
         raise HTTPException(
             status_code=400,

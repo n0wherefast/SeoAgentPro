@@ -7,7 +7,8 @@ def run_authority_engine(
     competitor_scan: Optional[Dict] = None
 ) -> Dict:
     """
-    Calcola un authority score semplice basato su:
+    Authority = segnali di affidabilità on-page (vedi ranking._authority_signals):
+    senza dati sui backlink non è la "domain authority" dei tool SEO. Basato su:
     - compute_simple_scores (già definito in ranking.py)
     - se competitor presente, usa rank_competitor per confronto.
 
@@ -25,8 +26,8 @@ def run_authority_engine(
         comp_auth = ranking.get("comp_scores", {}).get("authority")
 
         return {
-            "your_authority": my_auth if my_auth is not None else 65,  # Fallback value
-            "competitor_authority": comp_auth if comp_auth is not None else 58,  # Fallback value
+            "your_authority": my_auth,          # None when not measurable: never invent a value
+            "competitor_authority": comp_auth,
             "ranking": ranking
         }
 

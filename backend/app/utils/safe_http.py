@@ -28,6 +28,36 @@ class UnsafeURLError(ValueError):
     """Raised when a URL points to a non-public destination."""
 
 
+class ResponseTooLargeError(requests.exceptions.RequestException):
+    """Raised when a response body exceeds the max_bytes limit."""
+
+
+# Default caps on downloaded bodies: a hostile or broken site must not exhaust memory.
+MAX_HTML_BYTES = 5 * 1024 * 1024
+MAX_SITEMAP_BYTES = 10 * 1024 * 1024
+MAX_SMALL_BYTES = 1 * 1024 * 1024  # robots.txt and similar
+
+
+def _read_limited(resp: requests.Response, max_bytes: int) -> requests.Response:
+    """Download the body in chunks, aborting as soon as it exceeds max_bytes."""
+    declared = resp.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        resp.close()
+        raise ResponseTooLargeError(f"Risposta troppo grande ({int(declared) // 1024} KB, max {max_bytes // 1024} KB)")
+    chunks, size = [], 0
+    try:
+        for chunk in resp.iter_content(chunk_size=64 * 1024):
+            size += len(chunk)
+            if size > max_bytes:
+                raise ResponseTooLargeError(f"Risposta troppo grande (oltre {max_bytes // 1024} KB)")
+            chunks.append(chunk)
+    finally:
+        resp.close()
+    resp._content = b"".join(chunks)  # .content / .text now work as usual
+    resp._content_consumed = True
+    return resp
+
+
 @lru_cache(maxsize=1024)
 def _resolve_is_public(hostname: str) -> bool:
     """Return True only if every address the hostname resolves to is global."""
@@ -79,13 +109,18 @@ def safe_request(
     url: str,
     *,
     max_redirects: int = DEFAULT_MAX_REDIRECTS,
+    max_bytes: int | None = None,
     **kwargs,
 ) -> requests.Response:
     """
     requests.request() replacement that validates the URL and every redirect hop.
     Accepts the usual requests kwargs (headers, timeout, params, ...).
+    With max_bytes the body is streamed and the request fails once it exceeds that size.
     """
     kwargs.pop("allow_redirects", None)
+    kwargs.setdefault("timeout", 15)  # never wait forever
+    if max_bytes is not None:
+        kwargs["stream"] = True
     current = url
     for _ in range(max_redirects + 1):
         ensure_public_url(current)
@@ -99,6 +134,8 @@ def safe_request(
                 method = "GET"
             resp.close()
             continue
+        if max_bytes is not None and method.upper() != "HEAD":
+            return _read_limited(resp, max_bytes)
         return resp
     raise requests.exceptions.TooManyRedirects(f"Troppi redirect per {url}")
 

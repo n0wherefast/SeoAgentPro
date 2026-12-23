@@ -41,7 +41,7 @@ function DataAnalysisInsight({
 }) {
   // Calcola differenze e identifica punti di forza/debolezza
   const metrics = [
-    { key: "authority", label: "Authority", you: myScores.authority ?? 0, comp: compScores.authority ?? 0 },
+    { key: "authority", label: "Trust signals", you: myScores.authority ?? 0, comp: compScores.authority ?? 0 },
     { key: "content", label: "Content", you: myScores.content ?? 0, comp: compScores.content ?? 0 },
     { key: "performance", label: "Performance", you: myScores.performance ?? 0, comp: compScores.performance ?? 0 },
     { key: "technical", label: "Technical", you: myScores.technical ?? 0, comp: compScores.technical ?? 0 },
@@ -207,7 +207,7 @@ export function RankingComparison({ ranking, keywordGapCount }: Props) {
       competitor: ranking.comp_overall ?? 0,
     },
     {
-      metric: "Authority",
+      metric: "Trust signals",
       you: myScores.authority ?? 0,
       competitor: compScores.authority ?? 0,
     },

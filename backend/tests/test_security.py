@@ -104,16 +104,104 @@ def test_safe_get_follows_public_redirect(monkeypatch):
     assert seen == ["https://example.com/old", "https://example.com/new"]
 
 
+def _request(host="127.0.0.1", headers=None):
+    from starlette.requests import Request
+    raw = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    return Request({"type": "http", "client": (host, 50000), "headers": raw})
+
+
 def test_admin_key(monkeypatch):
     from fastapi import HTTPException
     from app.core.security import require_admin_key
 
     monkeypatch.delenv("ADMIN_API_KEY", raising=False)
-    asyncio.run(require_admin_key(None))  # open when not configured
+    asyncio.run(require_admin_key(_request("127.0.0.1"), None))  # local, no key configured: allowed
+    asyncio.run(require_admin_key(_request("::1"), None))
 
     monkeypatch.setenv("ADMIN_API_KEY", "s3cret")
     with pytest.raises(HTTPException):
-        asyncio.run(require_admin_key(None))
+        asyncio.run(require_admin_key(_request(), None))
     with pytest.raises(HTTPException):
-        asyncio.run(require_admin_key("wrong"))
-    asyncio.run(require_admin_key("s3cret"))
+        asyncio.run(require_admin_key(_request(), "wrong"))
+    asyncio.run(require_admin_key(_request("203.0.113.9"), "s3cret"))  # with the key: from anywhere
+
+
+@pytest.mark.parametrize(
+    "host, headers",
+    [
+        ("192.168.1.20", {}),                                 # another machine on the LAN
+        ("203.0.113.9", {}),                                  # Internet
+        ("127.0.0.1", {"X-Forwarded-For": "203.0.113.9"}),    # behind a reverse proxy
+        ("127.0.0.1", {"X-Real-IP": "203.0.113.9"}),
+    ],
+)
+def test_without_admin_key_remote_requests_are_forbidden(monkeypatch, host, headers):
+    from fastapi import HTTPException
+    from app.core.security import require_admin_key
+
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(require_admin_key(_request(host, headers), None))
+    assert exc.value.status_code == 403
+
+
+def test_config_reports_lock_for_remote_clients():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    remote = TestClient(app, client=("192.168.1.20", 50000))
+    assert remote.get("/api/llm/config").json()["config_locked"] is True
+    assert remote.put("/api/llm/providers/omniroute", json={"base_url": "http://10.0.0.5/v1"}).status_code == 403
+    local = TestClient(app, client=("127.0.0.1", 50000))
+    assert local.get("/api/llm/config").json()["config_locked"] is False
+
+
+class _StreamResponse:
+    """Minimal stand-in for a streamed requests.Response."""
+
+    def __init__(self, body: bytes, headers=None):
+        self._body = body
+        self.headers = headers or {}
+        self.status_code = 200
+        self.is_redirect = self.is_permanent_redirect = False
+        self.encoding = "utf-8"
+        self.closed = False
+
+    def iter_content(self, chunk_size=1):
+        for i in range(0, len(self._body), chunk_size):
+            yield self._body[i:i + chunk_size]
+
+    def close(self):
+        self.closed = True
+
+
+def test_max_bytes_aborts_oversized_bodies(monkeypatch):
+    from app.utils import safe_http
+
+    monkeypatch.setattr(safe_http, "ensure_public_url", lambda u: u)
+    big = _StreamResponse(b"x" * 2000)
+    monkeypatch.setattr(safe_http.requests, "request", lambda *a, **k: big)
+    with pytest.raises(safe_http.ResponseTooLargeError):
+        safe_http.safe_get("https://example.com", max_bytes=1000)
+    assert big.closed
+
+    declared = _StreamResponse(b"", headers={"content-length": "999999"})
+    monkeypatch.setattr(safe_http.requests, "request", lambda *a, **k: declared)
+    with pytest.raises(safe_http.ResponseTooLargeError):
+        safe_http.safe_get("https://example.com", max_bytes=1000)
+
+
+def test_max_bytes_keeps_small_bodies(monkeypatch):
+    from app.utils import safe_http
+
+    captured = {}
+
+    def fake_request(method, url, **kwargs):
+        captured.update(kwargs)
+        return _StreamResponse(b"<html>ok</html>")
+
+    monkeypatch.setattr(safe_http, "ensure_public_url", lambda u: u)
+    monkeypatch.setattr(safe_http.requests, "request", fake_request)
+    resp = safe_http.safe_get("https://example.com", max_bytes=1000)
+    assert resp._content == b"<html>ok</html>"
+    assert captured["stream"] is True and captured["timeout"] == 15

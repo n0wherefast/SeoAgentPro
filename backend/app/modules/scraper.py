@@ -6,7 +6,7 @@ from typing import Dict, Any
 from bs4 import BeautifulSoup
 import requests
 
-from app.utils.safe_http import safe_get
+from app.utils.safe_http import MAX_HTML_BYTES, safe_get
 
 from app.modules.graph_tools import fetch_page_playwright
 from app.modules.graph_tools import extract_seo_elements_pure
@@ -108,7 +108,7 @@ def scrape_url(url: str, max_retries: int = 2):
     last_error = None
     for attempt in range(max_retries + 1):
         try:
-            response = safe_get(url, headers=headers, timeout=15)
+            response = safe_get(url, headers=headers, timeout=15, max_bytes=MAX_HTML_BYTES)
             response.raise_for_status()
 
             html = response.text
