@@ -5,7 +5,7 @@ import { ScanFullResponse } from "../types/scanFull";
 import { ScoreCards } from "../components/ScoreCards";
 import { FullScan } from "../components/FullScan";
 import { QuickScanResults } from "../components/QuickScanResults";
-import { ScanProgress } from "../components/ScanProgress";
+import { ScanProgress, advanceProgress } from "../components/ScanProgress";
 import { ScanForm } from "../components/ScanForm";
 import { CompetitorAnalysis } from "../components/CompetitorAnalysis";
 import { TargetKeywordAnalysis } from "../components/TargetKeywordAnalysis";
@@ -65,7 +65,7 @@ export default function FullScanPage() {
     cancelRef.current = openScanStream(`${API_BASE}/scan-full/stream?${params.toString()}`, FULL_SCAN_EVENTS, {
       onEvent: (name, value) => {
         setData((prev) => ({ ...(prev ?? {}), [name]: value }));
-        setProgress({ step: name, message: `Ricevuto: ${name}`, percentage: 0 });
+        setProgress((prev) => ({ step: name, message: `Ricevuto: ${name}`, percentage: advanceProgress(prev, name) }));
       },
       onDone: (done) => {
         setScanComplete(true);

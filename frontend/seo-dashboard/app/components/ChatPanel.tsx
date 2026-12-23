@@ -96,6 +96,11 @@ function serverConversationId(conversationId: string): string {
   return `${getClientId()}:${conversationId}`;
 }
 
+// Memoised so already-finished messages are not re-parsed while a new one streams in
+const MarkdownBody = React.memo(function MarkdownBody({ content }: { content: string }) {
+  return <ReactMarkdown>{content}</ReactMarkdown>;
+});
+
 export default function ChatPanel({
   scanId: propScanId,
   domain: propDomain,
@@ -111,6 +116,7 @@ export default function ChatPanel({
   const effectiveDomain = propDomain || activeScan?.domain || undefined;
 
   const [messages, setMessages] = useState<Message[]>([]);
+  const flushRef = useRef<(() => void) | null>(null);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [isOpen, setIsOpen] = useState(!floating);
@@ -130,12 +136,13 @@ export default function ChatPanel({
   const isFirstRender = useRef(true);
   useEffect(() => {
     if (isFirstRender.current) { isFirstRender.current = false; return; }
+    if (isStreaming) return; // persist once the reply is complete, not on every token
     saveMessages(conversationId, messages);
-  }, [messages, conversationId]);
+  }, [messages, conversationId, isStreaming]);
 
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, []);
+    messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? "auto" : "smooth" });
+  }, [isStreaming]);
 
   useEffect(() => {
     scrollToBottom();
@@ -199,6 +206,24 @@ export default function ChatPanel({
       const decoder = new TextDecoder();
       let buffer = "";
 
+      // Tokens arrive far faster than React can re-render Markdown: batch them
+      // so the UI updates at most once per animation frame.
+      let pendingTokens = "";
+      let rafId = 0;
+      const flushTokens = () => {
+        rafId = 0;
+        if (!pendingTokens) return;
+        const chunk = pendingTokens;
+        pendingTokens = "";
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + chunk } : m))
+        );
+      };
+      flushRef.current = () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        flushTokens();
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -216,6 +241,7 @@ export default function ChatPanel({
             const data = JSON.parse(jsonStr);
             if (data.done) break;
             if (data.error) {
+              pendingTokens = "";
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
@@ -226,13 +252,8 @@ export default function ChatPanel({
               break;
             }
             if (data.token) {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? { ...m, content: m.content + data.token }
-                    : m
-                )
-              );
+              pendingTokens += data.token;
+              if (!rafId) rafId = requestAnimationFrame(flushTokens);
             }
           } catch {
             // skip invalid JSON
@@ -250,6 +271,8 @@ export default function ChatPanel({
         );
       }
     } finally {
+      flushRef.current?.();
+      flushRef.current = null;
       setIsStreaming(false);
       abortRef.current = null;
     }
@@ -517,7 +540,7 @@ export default function ChatPanel({
             ) : (
               <div className="max-w-[90%] px-1 py-1 text-slate-100">
                 <div className="prose prose-invert prose-sm max-w-none [&_pre]:bg-slate-900 [&_pre]:rounded-lg [&_pre]:p-3 [&_code]:text-emerald-300 [&_a]:text-emerald-400">
-                  <ReactMarkdown>{msg.content || "🧠"}</ReactMarkdown>
+                  <MarkdownBody content={msg.content || "🧠"} />
                 </div>
                 {isStreaming && msg.id === messages[messages.length - 1]?.id && (
                   <span className="inline-block w-4 h-4 bg-emerald-400 animate-pulse ml-0.5 rounded-full" />

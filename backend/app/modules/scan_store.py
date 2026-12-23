@@ -181,6 +181,7 @@ def query_scan_history(
     n_results: int = 5,
     domain: Optional[str] = None,
     scan_id: Optional[str] = None,
+    query_vector: Optional[list[float]] = None,
 ) -> list[dict]:
     """
     Query scan history for relevant documents.
@@ -190,6 +191,7 @@ def query_scan_history(
         n_results: Number of results.
         domain: Optional domain filter.
         scan_id: Optional scan_id filter to scope to one scan.
+        query_vector: Pre-computed embedding of `query` (avoids a second embedding call).
         
     Returns:
         List of dicts with 'content', 'section', 'url', 'scan_date', 'distance'.
@@ -199,8 +201,8 @@ def query_scan_history(
     if collection.count() == 0:
         return []
     
-    embeddings = get_embeddings()
-    query_vector = embeddings.embed_query(query)
+    if query_vector is None:
+        query_vector = get_embeddings().embed_query(query)
     
     where_filter = None
     if scan_id and domain:

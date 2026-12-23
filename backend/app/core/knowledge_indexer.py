@@ -258,7 +258,12 @@ def index_knowledge_base(force: bool = False) -> int:
     return final_count
 
 
-def query_knowledge(query: str, n_results: int = 5, category: str | None = None) -> list[dict]:
+def query_knowledge(
+    query: str,
+    n_results: int = 5,
+    category: str | None = None,
+    query_vector: list[float] | None = None,
+) -> list[dict]:
     """
     Query the SEO knowledge base for relevant documents.
     
@@ -266,6 +271,7 @@ def query_knowledge(query: str, n_results: int = 5, category: str | None = None)
         query: The search query (will be embedded).
         n_results: Number of results to return.
         category: Optional category filter.
+        query_vector: Pre-computed embedding of `query` (avoids a second embedding call).
         
     Returns:
         List of dicts with 'content', 'title', 'category', 'distance'.
@@ -276,8 +282,8 @@ def query_knowledge(query: str, n_results: int = 5, category: str | None = None)
         logger.warning("Knowledge base is empty. Run index_knowledge_base() first.")
         return []
     
-    embeddings = get_embeddings()
-    query_vector = embeddings.embed_query(query)
+    if query_vector is None:
+        query_vector = get_embeddings().embed_query(query)
     
     where_filter = {"category": category} if category else None
     

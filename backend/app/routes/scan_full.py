@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_KEYWORDS = 20
+AI_STEP_TIMEOUT = 150  # seconds per AI module
 
 
 # =========================
@@ -197,14 +198,34 @@ async def scan_full_stream(
             from app.modules.ai_content_expander import expand_content
             from app.modules.ai_roadmap_agent import generate_roadmap
 
-            ai_autofix = await asyncio.to_thread(generate_autofix_report, all_errors, scraped)
-            yield sse("ai_autofix", ai_autofix)
-            ai_schema = await asyncio.to_thread(generate_schema, scraped)
-            yield sse("ai_schema", ai_schema)
-            ai_expanded = await asyncio.to_thread(expand_content, scraped, target_keywords)
-            yield sse("ai_expanded_content", ai_expanded)
-            ai_roadmap = await asyncio.to_thread(generate_roadmap, all_errors, scraped)
-            yield sse("ai_roadmap", ai_roadmap)
+            # The four generators are independent LLM calls: run them concurrently and
+            # stream each result as soon as it is ready (sequentially they took minutes
+            # during which the UI looked stuck right after the SEO score).
+            ai_jobs = {
+                "ai_autofix": (generate_autofix_report, (all_errors, scraped)),
+                "ai_schema": (generate_schema, (scraped,)),
+                "ai_expanded_content": (expand_content, (scraped, target_keywords)),
+                "ai_roadmap": (generate_roadmap, (all_errors, scraped)),
+            }
+
+            async def _run_ai(name, fn, args):
+                try:
+                    return name, await asyncio.wait_for(asyncio.to_thread(fn, *args), AI_STEP_TIMEOUT)
+                except asyncio.TimeoutError:
+                    return name, f"⚠️ Generazione AI scaduta dopo {AI_STEP_TIMEOUT}s: riprova o scegli un modello più veloce."
+                except Exception as e:  # one failing module must not stop the scan
+                    logger.error("%s failed: %s", name, e)
+                    from app.core.llm_settings import sanitize_message
+                    return name, f"⚠️ Generazione AI non riuscita: {sanitize_message(e)[:200]}"
+
+            ai_results: dict = {}
+            for finished in asyncio.as_completed([_run_ai(n, fn, args) for n, (fn, args) in ai_jobs.items()]):
+                name, value = await finished
+                ai_results[name] = value
+                yield sse(name, value)
+            ai_autofix = ai_results["ai_autofix"]
+            ai_schema = ai_results["ai_schema"]
+            ai_roadmap = ai_results["ai_roadmap"]
 
             # 8) COMPETITOR ANALYSIS (optional)
             if competitor_url:

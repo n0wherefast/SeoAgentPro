@@ -76,3 +76,4 @@ frontend/seo-dashboard/.env*
 
 # User-saved LLM settings (contain API keys)
 backend/data/
+*.tsbuildinfo

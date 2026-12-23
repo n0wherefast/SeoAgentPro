@@ -28,7 +28,7 @@ from slowapi.middleware import SlowAPIMiddleware  # noqa: E402
 from slowapi.util import get_remote_address  # noqa: E402
 
 from app.core.llm_factory import get_current_provider_info  # noqa: E402
-from app.core.vector_store import embeddings_available  # noqa: E402
+from app.core.vector_store import active_embedder, embeddings_available  # noqa: E402
 from app.routes.chat import router as chat_router  # noqa: E402
 from app.routes.graph_scan import router as graph_scan_router  # noqa: E402
 from app.routes.llm_config import router as llm_config_router  # noqa: E402
@@ -40,16 +40,13 @@ APP_VERSION = "1.1.0"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Index the SEO knowledge base on startup (idempotent; skipped without OpenAI key)."""
-    if embeddings_available():
-        try:
-            from app.core.knowledge_indexer import index_knowledge_base
-            count = index_knowledge_base()
-            logger.info("Knowledge base ready: %d documents", count)
-        except Exception as e:
-            logger.warning("Knowledge base indexing skipped: %s", e)
-    else:
-        logger.warning("Nessuna API key OpenAI: RAG/AI Chat disabilitati finché non la inserisci in Impostazioni.")
+    """Index the SEO knowledge base on startup (idempotent; works with any provider)."""
+    try:
+        from app.core.knowledge_indexer import index_knowledge_base
+        count = index_knowledge_base()
+        logger.info("Knowledge base ready: %d documents", count)
+    except Exception as e:
+        logger.warning("Knowledge base indexing skipped: %s", e)
     yield
 
 
@@ -105,6 +102,7 @@ async def health():
         "llm_configured": llm_info["providers"][llm_info["current_provider"]]["configured"],
         "providers_configured": {pid: p["configured"] for pid, p in llm_info["providers"].items()},
         "embeddings_available": embeddings_available(),
+        "embeddings_provider": active_embedder(),
         "tavily_configured": bool(os.getenv("TAVILY_API_KEY")),
         "pagespeed_configured": bool(os.getenv("PAGESPEED_API_KEY") or os.getenv("GOOGLE_PSI_KEY")),
         "rag_status": rag_status,

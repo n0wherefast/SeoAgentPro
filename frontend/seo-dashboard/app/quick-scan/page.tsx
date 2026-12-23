@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { QuickScanResults } from "../components/QuickScanResults";
 import { ScanForm } from "../components/ScanForm";
-import { ScanProgress } from "../components/ScanProgress";
+import { ScanProgress, advanceProgress } from "../components/ScanProgress";
 
 import { API_BASE } from "@/lib/api";
 import { openScanStream } from "@/lib/sse";
@@ -44,7 +44,7 @@ export default function QuickScanPage() {
     cancelRef.current = openScanStream(`${API_BASE}/quick-scan?${params.toString()}`, events, {
       onEvent: (name, value) => {
         setData((prev: any) => ({ ...(prev ?? {}), [name]: value }));
-        setProgress({ step: name, message: `Ricevuto: ${name}`, percentage: 0 });
+        setProgress((prev) => ({ step: name, message: `Ricevuto: ${name}`, percentage: advanceProgress(prev, name) }));
       },
       onDone: (done) => {
         setProgress({ step: "done", message: "Scansione completata!", percentage: 100 });

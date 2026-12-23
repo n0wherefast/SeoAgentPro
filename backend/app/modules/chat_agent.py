@@ -74,10 +74,19 @@ def _build_rag_context(
     Returns formatted context for the system prompt.
     """
     context_parts = []
-    
+
+    # Embed the question ONCE and reuse the vector for all three collections
+    # (each embedding is a network round-trip with cloud embedders).
+    try:
+        from app.core.vector_store import get_embeddings
+        query_vector = get_embeddings().embed_query(user_message)
+    except Exception as e:
+        logger.warning("Embedding della domanda non riuscito, chat senza contesto RAG: %s", e)
+        return ""
+
     # Level 1: SEO Knowledge Base
     try:
-        kb_results = query_knowledge(user_message, n_results=3)
+        kb_results = query_knowledge(user_message, n_results=3, query_vector=query_vector)
         if kb_results:
             kb_texts = []
             for r in kb_results:
@@ -97,6 +106,7 @@ def _build_rag_context(
             n_results=4,
             domain=domain,
             scan_id=scan_id,
+            query_vector=query_vector,
         )
         if scan_results:
             scan_texts = []
@@ -114,13 +124,11 @@ def _build_rag_context(
     
     # Level 3: Uploaded PDF documents
     try:
-        from app.core.vector_store import get_collection, get_embeddings
+        from app.core.vector_store import get_collection
         doc_collection = get_collection("uploaded_documents")
         if doc_collection.count() > 0:
-            emb = get_embeddings()
-            q_vec = emb.embed_query(user_message)
             doc_results = doc_collection.query(
-                query_embeddings=[q_vec],
+                query_embeddings=[query_vector],
                 n_results=min(3, doc_collection.count()),
                 include=["documents", "metadatas", "distances"],
             )

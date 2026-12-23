@@ -68,7 +68,7 @@ def _view(provider_id: Optional[str] = None) -> dict:
 
 
 def _index_knowledge_base_in_background() -> None:
-    """After an OpenAI key is saved, make sure the SEO knowledge base is embedded."""
+    """After an embedding-capable key (OpenAI/Google) is saved, embed the SEO knowledge base with it."""
     def _run():
         try:
             from app.core.knowledge_indexer import index_knowledge_base
@@ -110,7 +110,7 @@ async def save_provider_settings(provider_id: str, req: ProviderUpdate):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     reset_llm_instances()
-    if provider_id == "openai" and req.api_key:
+    if provider_id in ("openai", "google") and req.api_key:
         _index_knowledge_base_in_background()
     return {"status": "saved", "provider": _view(provider_id)}
 

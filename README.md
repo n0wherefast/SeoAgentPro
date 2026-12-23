@@ -208,7 +208,8 @@ Apri **[http://localhost:3000](http://localhost:3000)**. Documentazione API inte
 | Variabile | Uso |
 |---|---|
 | `LLM_PROVIDER`, `LLM_MODEL` | Provider iniziale (`anthropic`, `openai`, `google`, `omniroute`, `mistral`, `ollama`) e modello. Si cambiano anche dalla pagina **Impostazioni** |
-| `OPENAI_API_KEY` | LLM OpenAI e **embedding per RAG/Chat** |
+| `OPENAI_API_KEY` | LLM OpenAI ed embedding per RAG/Chat (preferiti se presenti) |
+| `EMBEDDING_PROVIDER` | `auto` (default), `openai`, `google`, `local` |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OMNIROUTE_API_KEY`, `MISTRAL_API_KEY`, `OLLAMA_BASE_URL` | Altri provider (alternativa alla pagina Impostazioni) |
 | `LLM_SETTINGS_PATH` | File dove la pagina Impostazioni salva le chiavi (default `backend/data/llm_settings.json`, ignorato da git) |
 | `TAVILY_API_KEY`, `SERPER_API_KEY` | Ricerca competitor (Advanced) |
@@ -224,13 +225,13 @@ Ogni scheda offre: salvataggio chiave, modello (anche personalizzato), test dell
 
 - Le chiavi sono salvate sul server in `backend/data/llm_settings.json` (in chiaro, escluso da git) e non tornano mai al browser. Una chiave salvata ha priorità su quella in `.env`.
 - La configurazione è **condivisa** da tutti gli utenti dell'istanza: se la esponi oltre localhost imposta `ADMIN_API_KEY`.
-- Gli **embedding per RAG/Chat usano sempre OpenAI**: serve una chiave OpenAI anche se il provider attivo è un altro.
+- **RAG/Chat funzionano con ogni provider.** Gli embedding sono indipendenti dal provider di chat: OpenAI se c'è una chiave OpenAI, altrimenti Google, altrimenti un embedder **locale offline** (senza chiavi né rete, più lessicale che semantico). Si può forzare con `EMBEDDING_PROVIDER=openai|google|local`. Ogni embedder usa collezioni Chroma separate: cambiandolo, scansioni e PDF indicizzati con il precedente non sono più consultabili (la knowledge base SEO si reindicizza da sola).
 - Il provider `lmstudio` è stato rimosso: usa OmniRoute (o qualsiasi endpoint OpenAI-compatibile).
 
 ### Test e controlli
 
 ```bash
-cd backend && python -m pytest tests          # 70 test: SSRF, impostazioni LLM, punteggio, regole, avvio app
+cd backend && python -m pytest tests          # 74 test: SSRF, impostazioni LLM, punteggio, regole, avvio app
 cd frontend/seo-dashboard && npm run lint && npm run typecheck && npm run build
 ```
 

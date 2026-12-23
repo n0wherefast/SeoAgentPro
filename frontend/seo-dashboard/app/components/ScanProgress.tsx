@@ -18,16 +18,30 @@ const stepMap: Record<string, number> = {
   performance: 55,
   authority: 70,
   seo_score: 80,
-  ai_autofix: 85,
+  // The four AI reports are generated in parallel and arrive in any order:
+  // their percentage is derived from how many have arrived (see AI_STEPS below).
+  ai_autofix: 84,
   ai_schema: 87,
   ai_expanded_content: 90,
-  ai_roadmap: 92,
+  ai_roadmap: 93,
   ranking: 95,
   radar: 96,
   keyword_analysis: 97,
   ai_strategy: 98,
   done: 100,
 };
+
+const AI_STEPS = ["ai_autofix", "ai_schema", "ai_expanded_content", "ai_roadmap"];
+
+/**
+ * Next percentage for an incoming scan event. Never goes backwards (events such as the
+ * parallel AI reports arrive in any order); each AI report advances the bar by 3 points.
+ */
+export function advanceProgress(prev: { percentage: number } | null, step: string): number {
+  const current = prev?.percentage ?? 0;
+  if (AI_STEPS.includes(step)) return Math.min(92, Math.max(current, 80) + 3);
+  return Math.max(current, stepMap[step] ?? 0);
+}
 
 // Color palette for pulse animation
 const pulseColors = [
@@ -97,7 +111,7 @@ export function ScanProgress({ progress }: { progress: ScanProgress | null }) {
     onpage_errors: "🔍 Controllo errori onpage...",
     performance: "⚡ Valutazione performance...",
     authority: "👑 Analisi autorità...",
-    seo_score: "📊 Calcolo SEO score...",
+    seo_score: "🤖 Generazione report AI in corso (può richiedere 1-2 minuti)...",
     ai_autofix: "🤖 Generazione autofix...",
     ai_schema: "🏷️ Generazione schema...",
     ai_expanded_content: "📝 Espansione contenuti...",
@@ -109,7 +123,7 @@ export function ScanProgress({ progress }: { progress: ScanProgress | null }) {
     done: "✅ Scansione completata!",
   };
 
-  const percentage = stepMap[progress.step] || progress.percentage || 0;
+  const percentage = progress.step === "done" ? 100 : progress.percentage || stepMap[progress.step] || 0;
   const message = stepMessages[progress.step] || progress.message;
   const isDone = progress.step === "done";
 

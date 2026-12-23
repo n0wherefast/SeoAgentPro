@@ -142,17 +142,64 @@ def test_message_text_handles_strings_and_block_lists():
     assert message_text(SimpleNamespace(content=None)) == ""
 
 
-def test_embeddings_use_the_openai_key_from_settings():
-    from app.core.vector_store import embeddings_available, get_embeddings
-    assert not embeddings_available()
-    with pytest.raises(ValueError, match="OpenAI"):
-        get_embeddings()
+def test_embedder_is_independent_of_the_chat_provider(monkeypatch):
+    from app.core.vector_store import LocalHashEmbeddings, active_embedder, collection_name, get_embeddings
+
+    # No cloud key at all (e.g. Claude/OmniRoute user): RAG still works, offline
+    assert active_embedder() == "local"
+    assert isinstance(get_embeddings(), LocalHashEmbeddings)
+    assert collection_name("seo_knowledge") == "seo_knowledge__local"
+
+    llm_settings.save_provider("google", api_key=FAKE_KEY)
+    assert active_embedder() == "google"
+    assert collection_name("seo_knowledge") == "seo_knowledge__google"
+
     llm_settings.save_provider("openai", api_key=FAKE_KEY)
-    assert embeddings_available()
+    assert active_embedder() == "openai"
+    assert collection_name("seo_knowledge") == "seo_knowledge"  # historical name kept
     first = get_embeddings()
     assert get_embeddings() is first
     llm_settings.save_provider("openai", api_key="another-key-1234567890")
     assert get_embeddings() is not first
+
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "local")
+    assert active_embedder() == "local"
+
+
+def test_explicit_embedder_without_key_falls_back_to_local(monkeypatch):
+    from app.core.vector_store import active_embedder
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
+    assert active_embedder() == "local"
+
+
+def test_local_embeddings_rank_related_text_first():
+    import numpy as np
+    from app.core.vector_store import LocalHashEmbeddings
+
+    emb = LocalHashEmbeddings()
+    docs = [
+        "Canonical Tag: indica l'URL preferito di una pagina per evitare contenuto duplicato",
+        "Core Web Vitals: LCP, INP e CLS misurano la velocità percepita",
+        "Redirect 301 e 302 e il loro impatto sul SEO",
+    ]
+    vectors = np.array(emb.embed_documents(docs))
+    assert np.allclose(np.linalg.norm(vectors, axis=1), 1.0)
+    query = np.array(emb.embed_query("come funziona il canonical tag?"))
+    assert int(np.argmax(vectors @ query)) == 0
+    assert emb.embed_query("") == emb.embed_query("")  # empty text does not crash
+
+
+def test_rag_roundtrip_works_without_any_api_key(tmp_path, monkeypatch):
+    import chromadb
+    from app.core import vector_store, knowledge_indexer
+
+    monkeypatch.setattr(vector_store, "_chroma_client", chromadb.PersistentClient(path=str(tmp_path / "chroma")))
+    assert knowledge_indexer.index_knowledge_base() == len(knowledge_indexer.SEO_KNOWLEDGE_ITEMS)
+    hits = knowledge_indexer.query_knowledge("cos'e' il canonical tag", n_results=2)
+    assert hits and "Canonical" in hits[0]["title"]
+    # a precomputed vector gives the same answer without embedding again
+    vec = vector_store.get_embeddings().embed_query("cos'e' il canonical tag")
+    assert knowledge_indexer.query_knowledge("x", n_results=2, query_vector=vec)[0]["title"] == hits[0]["title"]
 
 
 # ── API ────────────────────────────────────────────────────────────────────

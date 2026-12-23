@@ -153,9 +153,11 @@ export default function SettingsPage() {
 
       <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 text-xs text-slate-400 space-y-2">
         <p>
-          <strong className="text-slate-300">RAG e AI Chat:</strong> gli embedding usano sempre la chiave{" "}
-          <strong className="text-slate-300">OpenAI</strong>, anche se il provider attivo è un altro. Senza quella
-          chiave le scansioni funzionano, ma la chat non può consultare storico e documenti.
+          <strong className="text-slate-300">RAG e AI Chat:</strong> funzionano con qualsiasi provider. Gli
+          embedding usano automaticamente la chiave <strong className="text-slate-300">OpenAI</strong> se
+          presente, altrimenti quella <strong className="text-slate-300">Google</strong>, altrimenti un modello
+          locale offline (nessuna chiave, qualità più lessicale che semantica). Cambiando l&apos;embedder la
+          cronologia scansioni e i PDF indicizzati con quello precedente non sono più consultabili.
         </p>
         <p>
           <strong className="text-slate-300">Dove vengono salvate le chiavi:</strong> sul server di questa app, in
