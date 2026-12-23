@@ -27,3 +27,46 @@ export function saveScanContext(scan: Omit<StoredScan, "timestamp">) {
     /* storage full or unavailable */
   }
 }
+
+export function loadLastScan(): StoredScan | null {
+  try {
+    const raw = localStorage.getItem(LAST_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadScanHistory(): StoredScan[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setScanHistory(history: StoredScan[]) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, MAX_HISTORY)));
+  } catch {
+    /* storage full or unavailable */
+  }
+}
+
+export function clearLastScan() {
+  try {
+    localStorage.removeItem(LAST_KEY);
+  } catch {
+    /* unavailable */
+  }
+}
+
+export function clearScanHistory() {
+  try {
+    localStorage.removeItem(HISTORY_KEY);
+    localStorage.removeItem(LAST_KEY);
+  } catch {
+    /* unavailable */
+  }
+}

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 _PROVIDER_ENV = [
     "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
     "MISTRAL_API_KEY", "OMNIROUTE_API_KEY", "LLM_PROVIDER", "LLM_MODEL", "ADMIN_API_KEY", "OLLAMA_BASE_URL",
+    "EMBEDDING_PROVIDER", "AI_CACHE_TTL_HOURS", "LLM_MAX_TOKENS",
 ]
 
 
@@ -18,6 +19,7 @@ def isolated_llm_settings(tmp_path, monkeypatch):
     for name in _PROVIDER_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LLM_SETTINGS_PATH", str(tmp_path / "llm_settings.json"))
+    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path / "appdata"))  # AI cache + chat history DB
     from app.core.llm_factory import reset_llm_instances
     reset_llm_instances()
     yield

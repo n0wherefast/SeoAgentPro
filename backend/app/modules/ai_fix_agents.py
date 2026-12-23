@@ -1,6 +1,6 @@
 import logging
 
-from app.core.llm_factory import get_shared_llm, message_text
+from app.core.llm_factory import invoke_text
 from langchain_core.prompts import ChatPromptTemplate
 
 logger = logging.getLogger(__name__)
@@ -119,7 +119,6 @@ def generate_autofix_report(errors: list, page_data: dict) -> str:
             if rag_context_raw else ""
         )
         
-        llm = get_shared_llm(streaming=True)
         messages = AUTOFIX_PROMPT.format_messages(
             errors="\n".join(f"- {e}" for e in errors),
             url=url,
@@ -128,8 +127,7 @@ def generate_autofix_report(errors: list, page_data: dict) -> str:
             tech_stack=tech_stack,
             rag_context=rag_context
         )
-        res = llm.invoke(messages)
-        return message_text(res)
+        return invoke_text(messages)
     except Exception as e:
         logger.error("generate_autofix_report failed: %s", e)
         return f"AutoFix report generation failed: {str(e)[:200]}"

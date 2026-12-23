@@ -134,15 +134,20 @@ LEGACY_SETTINGS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / 
 _migration_done = False
 
 
-def default_settings_path() -> Path:
-    """Per-user config directory: outside the project, so not synced with it nor committed."""
+def user_data_dir() -> Path:
+    """Per-user app directory, outside the project (not synced with it nor committed)."""
+    custom = os.getenv("APP_DATA_DIR", "").strip()
+    if custom:
+        return Path(custom)
     if sys.platform == "win32":
-        base = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "SeoAgentPro"
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "SeoAgentPro"
-    else:
-        base = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "seo-agent-pro"
-    return base / "llm_settings.json"
+        return Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "SeoAgentPro"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "SeoAgentPro"
+    return Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "seo-agent-pro"
+
+
+def default_settings_path() -> Path:
+    return user_data_dir() / "llm_settings.json"
 
 
 def _migrate_legacy(target: Path) -> None:

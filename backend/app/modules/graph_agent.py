@@ -14,7 +14,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Iterator
 
-from app.core.llm_factory import get_shared_llm, message_text
+from app.core.llm_factory import invoke_text
 from app.modules.competitor.lighthouse_client import run_performance_engine
 from app.modules.graph_tools import (
     analyze_competitors_pure,
@@ -354,11 +354,9 @@ I 3 passaggi chiave da implementare subito.
         current_date = datetime.now().strftime("%d/%m/%Y")
         
         try:
-            llm = get_shared_llm()
-            response = llm.invoke([
+            self.state["final_report_md"] = invoke_text([
                 SystemMessage(content=system_msg),
                 HumanMessage(content=f"Data: {current_date}\nDati:\n{context_str}")
             ])
-            self.state["final_report_md"] = message_text(response)
         except Exception as e:
             self.state["final_report_md"] = f"# Report Error\n{str(e)}"

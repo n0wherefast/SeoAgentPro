@@ -66,7 +66,8 @@ async def chat_endpoint(req: ChatRequest):
         
         except Exception as e:
             logger.error("Chat stream error: %s", e, exc_info=True)
-            error_payload = json.dumps({"error": str(e)[:200]}, ensure_ascii=False)
+            from app.core.llm_settings import sanitize_message
+            error_payload = json.dumps({"error": sanitize_message(e)[:200]}, ensure_ascii=False)
             yield f"data: {error_payload}\n\n"
     
     return StreamingResponse(

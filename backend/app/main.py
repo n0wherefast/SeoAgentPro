@@ -47,6 +47,14 @@ async def lifespan(_app: FastAPI):
         logger.info("Knowledge base ready: %d documents", count)
     except Exception as e:
         logger.warning("Knowledge base indexing skipped: %s", e)
+    try:
+        from app.core import storage
+        from app.modules.chat_agent import CHAT_RETENTION_DAYS
+        removed = storage.chat_prune(CHAT_RETENTION_DAYS)
+        if removed:
+            logger.info("Chat history: removed %d old messages", removed)
+    except Exception as e:
+        logger.warning("Chat history pruning skipped: %s", e)
     yield
 
 

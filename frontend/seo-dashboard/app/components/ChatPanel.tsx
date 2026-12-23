@@ -3,62 +3,15 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import { API_BASE, adminHeaders } from "@/lib/api";
+import { loadMessages, saveMessages, serverConversationId, type Message, type ScanContext } from "@/lib/chatStorage";
+import {
+  clearLastScan,
+  clearScanHistory,
+  loadLastScan,
+  loadScanHistory,
+  setScanHistory as saveScanHistory,
+} from "@/lib/scanHistory";
 import { FiSend, FiTrash2, FiMessageCircle, FiX, FiLoader, FiDatabase, FiPaperclip } from "react-icons/fi";
-
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  timestamp: string;
-}
-
-interface ScanContext {
-  scan_id: string;
-  domain: string;
-  url: string;
-  seo_score?: number;
-  timestamp?: string;
-}
-
-// ── localStorage helpers ──
-const STORAGE_KEYS = {
-  messages: (id: string) => `seo_chat_messages_${id}`,
-  lastScan: "seo_last_scan",
-  scanHistory: "seo_scan_history",
-};
-
-function loadMessages(conversationId: string): Message[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.messages(conversationId));
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveMessages(conversationId: string, msgs: Message[]) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.messages(conversationId), JSON.stringify(msgs));
-  } catch { /* quota exceeded */ }
-}
-
-function loadLastScan(): ScanContext | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.lastScan);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function loadScanHistory(): ScanContext[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.scanHistory);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
 
 interface ChatPanelProps {
   /** Optional scan_id to scope the chat to a specific scan */
@@ -69,31 +22,6 @@ interface ChatPanelProps {
   conversationId?: string;
   /** Whether to show as a floating button + drawer */
   floating?: boolean;
-}
-
-/**
- * Random per-browser id, prefixed to conversation ids sent to the backend so
- * that one user cannot read another user's history by guessing "default".
- */
-function getClientId(): string {
-  const KEY = "seo_chat_client_id";
-  try {
-    let id = localStorage.getItem(KEY);
-    if (!id) {
-      id =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
-      localStorage.setItem(KEY, id);
-    }
-    return id;
-  } catch {
-    return "anonymous";
-  }
-}
-
-function serverConversationId(conversationId: string): string {
-  return `${getClientId()}:${conversationId}`;
 }
 
 // Memoised so already-finished messages are not re-parsed while a new one streams in
@@ -418,8 +346,7 @@ export default function ChatPanel({
             {scanHistory.length > 0 && (
               <button
                 onClick={() => {
-                  localStorage.removeItem(STORAGE_KEYS.scanHistory);
-                  localStorage.removeItem(STORAGE_KEYS.lastScan);
+                  clearScanHistory();
                   setScanHistory([]);
                   setActiveScan(null);
                   setShowScanPicker(false);
@@ -457,10 +384,10 @@ export default function ChatPanel({
                   onClick={() => {
                     const updated = scanHistory.filter((_, idx) => idx !== i);
                     setScanHistory(updated);
-                    localStorage.setItem(STORAGE_KEYS.scanHistory, JSON.stringify(updated));
+                    saveScanHistory(updated);
                     if (activeScan?.scan_id === scan.scan_id) {
                       setActiveScan(null);
-                      localStorage.removeItem(STORAGE_KEYS.lastScan);
+                      clearLastScan();
                     }
                   }}
                   className="p-1 rounded text-slate-500 hover:text-red-400 hover:bg-red-950/30 transition-colors shrink-0"
@@ -473,7 +400,7 @@ export default function ChatPanel({
           )}
           {effectiveScanId && (
             <button
-              onClick={() => { setActiveScan(null); localStorage.removeItem(STORAGE_KEYS.lastScan); setShowScanPicker(false); }}
+              onClick={() => { setActiveScan(null); clearLastScan(); setShowScanPicker(false); }}
               className="w-full text-left px-3 py-2 rounded-lg text-xs bg-red-950/30 hover:bg-red-900/40 text-red-300 transition-colors"
             >
               ✕ Rimuovi contesto attivo

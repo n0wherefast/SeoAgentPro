@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 
 from langchain_tavily import TavilySearch
 from langchain_core.messages import SystemMessage, HumanMessage
-from app.core.llm_factory import get_shared_llm, message_text
+from app.core.llm_factory import invoke_text
 from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger(__name__)
@@ -328,12 +328,10 @@ IMPORTANTE: Rispondi SOLO con l'array JSON. Nessun testo prima o dopo. Nessun ma
     user_prompt = f"PROBLEMI RILEVATI:\n{issues_str}\n\nGenera i fix ora come array JSON puro."
 
     try:
-        llm = get_shared_llm()
-        response = llm.invoke([
+        raw = invoke_text([
             SystemMessage(content=system_prompt),
             HumanMessage(content=user_prompt),
-        ])
-        raw = message_text(response).strip()
+        ]).strip()
 
         # Try to extract JSON from response (handle markdown code blocks)
         result = _extract_json_list(raw)

@@ -10,6 +10,7 @@ pydantic==2.14.4
 requests==2.34.2
 beautifulsoup4==4.15.0
 lxml==6.2.1
+defusedxml==0.7.1
 playwright==1.66.1
 
 # Keyword analysis

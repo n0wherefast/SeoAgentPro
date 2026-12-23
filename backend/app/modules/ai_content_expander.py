@@ -1,7 +1,7 @@
 import logging
 
 from langchain_core.prompts import ChatPromptTemplate
-from app.core.llm_factory import get_shared_llm, message_text
+from app.core.llm_factory import invoke_text
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +19,6 @@ EXPAND_PROMPT = ChatPromptTemplate.from_messages([
 
 def expand_content(page_data: dict, keywords: list):
     try:
-        llm = get_shared_llm()
-        
         # Safely extract text
         if page_data is None:
             page_data = {}
@@ -40,8 +38,7 @@ def expand_content(page_data: dict, keywords: list):
             content=text,
             keywords=kw_str or "generic keywords"
         )
-        res = llm.invoke(messages)
-        return message_text(res)
+        return invoke_text(messages)
     except Exception as e:
         logger.error("expand_content failed: %s", e)
         return f"Content expansion failed: {str(e)[:200]}"

@@ -7,7 +7,7 @@ Riceve il dict 'scraped' dallo scraper e restituisce:
 """
 
 import logging
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET  # rejects entity-expansion / external-entity attacks
 from urllib.parse import urlparse
 from typing import Dict
 

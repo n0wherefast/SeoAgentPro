@@ -101,3 +101,23 @@ def test_mixed_content_only_on_https_pages():
     assert analyze_security_pure(html, "http://example.com") == []
     # a plain http:// link is not mixed content
     assert analyze_security_pure('<a href="http://x.org">x</a>', "https://example.com") == []
+
+
+def test_sitemap_parser_rejects_entity_bombs(monkeypatch):
+    from types import SimpleNamespace
+    import app.modules.seo_technical as tech
+
+    bomb = b"""<?xml version="1.0"?>
+<!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">]>
+<urlset><url><loc>&lol2;</loc></url></urlset>"""
+    good = b"""<?xml version="1.0"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://example.com/a</loc></url><url><loc>https://example.com/b</loc></url></urlset>"""
+    pages = {"https://example.com/bomb.xml": bomb, "https://example.com/sitemap.xml": good}
+    monkeypatch.setattr(tech, "safe_get", lambda url, **k: SimpleNamespace(status_code=200, content=pages[url]))
+    monkeypatch.setattr(tech, "_safe_head", lambda url: {"status_code": 200, "url": url})
+
+    rejected = tech.analyze_sitemap("https://example.com/bomb.xml")
+    assert rejected["total_urls"] == 0 and rejected["errors"]
+    ok = tech.analyze_sitemap("https://example.com/sitemap.xml")
+    assert ok["total_urls"] == 2

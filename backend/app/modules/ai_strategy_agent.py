@@ -1,7 +1,7 @@
 import logging
 
 from langchain_core.prompts import ChatPromptTemplate
-from app.core.llm_factory import get_shared_llm, message_text
+from app.core.llm_factory import invoke_text
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +143,6 @@ def generate_strategy(compare: dict):
         logger.debug("AI Strategy input: my=%s, comp=%s", my_score, comp_score)
         logger.debug("Keywords gap: %s...", gap_str[:100])
         
-        llm = get_shared_llm()
         messages = STRATEGY_PROMPT.format_messages(
             my_score=_safe_str(my_score),
             comp_score=_safe_str(comp_score),
@@ -157,8 +156,7 @@ def generate_strategy(compare: dict):
             keyword_gap=gap_str,
             keyword_overlap=overlap_str,
         )
-        res = llm.invoke(messages)
-        return message_text(res)
+        return invoke_text(messages)
     except Exception as e:
         logger.error("generate_strategy failed: %s", e)
         return f"Strategy generation failed: {str(e)[:200]}"

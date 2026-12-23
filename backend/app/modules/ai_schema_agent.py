@@ -1,7 +1,7 @@
 import logging
 
 from langchain_core.prompts import ChatPromptTemplate
-from app.core.llm_factory import get_shared_llm, message_text
+from app.core.llm_factory import invoke_text
 
 logger = logging.getLogger(__name__)
 
@@ -100,15 +100,13 @@ def generate_schema(page_data: dict):
         # Limit text length
         text = text[:2000] if text else "No content"
         
-        llm = get_shared_llm()
         messages = SCHEMA_PROMPT.format_messages(
             url=url,
             title=title,
             meta_description=meta_desc,
             content=text
         )
-        res = llm.invoke(messages)
-        return message_text(res)
+        return invoke_text(messages)
     except Exception as e:
         logger.error("generate_schema failed: %s", e)
         return f"Schema generation failed: {str(e)[:200]}"

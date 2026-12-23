@@ -85,7 +85,7 @@ def test_safe_get_blocks_redirect_to_private(monkeypatch):
         assert kwargs["allow_redirects"] is False
         return _response(302, "http://169.254.169.254/latest/meta-data/")
 
-    monkeypatch.setattr(safe_http.requests, "request", fake_request)
+    monkeypatch.setattr(safe_http, "_send", fake_request)
     with pytest.raises(UnsafeURLError):
         safe_get("https://example.com/")
     assert calls == ["https://example.com/"]
@@ -99,7 +99,7 @@ def test_safe_get_follows_public_redirect(monkeypatch):
         seen.append(url)
         return next(responses)
 
-    monkeypatch.setattr(safe_http.requests, "request", fake_request)
+    monkeypatch.setattr(safe_http, "_send", fake_request)
     assert safe_get("https://example.com/old").status_code == 200
     assert seen == ["https://example.com/old", "https://example.com/new"]
 
@@ -180,13 +180,13 @@ def test_max_bytes_aborts_oversized_bodies(monkeypatch):
 
     monkeypatch.setattr(safe_http, "ensure_public_url", lambda u: u)
     big = _StreamResponse(b"x" * 2000)
-    monkeypatch.setattr(safe_http.requests, "request", lambda *a, **k: big)
+    monkeypatch.setattr(safe_http, "_send", lambda *a, **k: big)
     with pytest.raises(safe_http.ResponseTooLargeError):
         safe_http.safe_get("https://example.com", max_bytes=1000)
     assert big.closed
 
     declared = _StreamResponse(b"", headers={"content-length": "999999"})
-    monkeypatch.setattr(safe_http.requests, "request", lambda *a, **k: declared)
+    monkeypatch.setattr(safe_http, "_send", lambda *a, **k: declared)
     with pytest.raises(safe_http.ResponseTooLargeError):
         safe_http.safe_get("https://example.com", max_bytes=1000)
 
@@ -201,7 +201,28 @@ def test_max_bytes_keeps_small_bodies(monkeypatch):
         return _StreamResponse(b"<html>ok</html>")
 
     monkeypatch.setattr(safe_http, "ensure_public_url", lambda u: u)
-    monkeypatch.setattr(safe_http.requests, "request", fake_request)
+    monkeypatch.setattr(safe_http, "_send", fake_request)
     resp = safe_http.safe_get("https://example.com", max_bytes=1000)
     assert resp._content == b"<html>ok</html>"
     assert captured["stream"] is True and captured["timeout"] == 15
+
+
+def test_connection_to_a_private_ip_is_refused_even_if_the_precheck_passed(monkeypatch):
+    """Simulates DNS rebinding: the name check passes, the socket lands on 127.0.0.1."""
+    import http.server
+    import threading
+    from app.utils import safe_http
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        # the check saw a public answer, the connection-time lookup returns loopback
+        monkeypatch.setattr(safe_http, "ensure_public_url", lambda u: u)
+        def rebinding_dns(host, port, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", int(port or 0)))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", rebinding_dns)
+        with pytest.raises(safe_http.UnsafeURLError):
+            safe_http.safe_get(f"http://rebind.test:{server.server_port}/", timeout=5)
+    finally:
+        server.shutdown()

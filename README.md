@@ -210,6 +210,9 @@ Apri **[http://localhost:3000](http://localhost:3000)**. Documentazione API inte
 | `LLM_PROVIDER`, `LLM_MODEL` | Provider iniziale (`anthropic`, `openai`, `google`, `omniroute`, `mistral`, `ollama`) e modello. Si cambiano anche dalla pagina **Impostazioni** |
 | `OPENAI_API_KEY` | LLM OpenAI ed embedding per RAG/Chat (preferiti se presenti) |
 | `EMBEDDING_PROVIDER` | `auto` (default), `openai`, `google`, `local` |
+| `LLM_MAX_TOKENS` | Limite di output per **tutti** i provider (default 4096; i modelli "reasoning" ricevono un budget maggiore) |
+| `AI_CACHE_TTL_HOURS` | Le risposte AI per lo stesso prompt e modello vengono riutilizzate per N ore (default 24, `0` = disattiva) |
+| `APP_DATA_DIR` | Cartella dati utente (impostazioni, cache AI, cronologia chat). Default come sopra, fuori dal progetto |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OMNIROUTE_API_KEY`, `MISTRAL_API_KEY`, `OLLAMA_BASE_URL` | Altri provider (alternativa alla pagina Impostazioni) |
 | `LLM_SETTINGS_PATH` | File dove la pagina Impostazioni salva le chiavi. Default fuori dal progetto: `%LOCALAPPDATA%\SeoAgentPro\llm_settings.json` (Windows), `~/Library/Application Support/SeoAgentPro` (macOS), `~/.config/seo-agent-pro` (Linux) |
 | `TAVILY_API_KEY`, `SERPER_API_KEY` | Ricerca competitor (Advanced) |
@@ -229,12 +232,22 @@ Ogni scheda offre: salvataggio chiave, modello (anche personalizzato), test dell
 - **RAG/Chat funzionano con ogni provider.** Gli embedding sono indipendenti dal provider di chat: OpenAI se c'è una chiave OpenAI, altrimenti Google, altrimenti un embedder **locale offline** (senza chiavi né rete, più lessicale che semantico). Si può forzare con `EMBEDDING_PROVIDER=openai|google|local`. Ogni embedder usa collezioni Chroma separate: cambiandolo, scansioni e PDF indicizzati con il precedente non sono più consultabili (la knowledge base SEO si reindicizza da sola).
 - Il provider `lmstudio` è stato rimosso: usa OmniRoute (o qualsiasi endpoint OpenAI-compatibile).
 
+### Dati locali, cache e sicurezza
+
+- **Cache AI:** rifare la scansione della stessa pagina con lo stesso modello non ripaga gli stessi report (vedi `AI_CACHE_TTL_HOURS`).
+- **Cronologia AI Chat:** salvata in SQLite (`seo_agent.db` nella cartella dati utente), sopravvive ai riavvii; le conversazioni inattive da oltre 30 giorni vengono eliminate.
+- **Istanza singola:** scansioni, PDF caricati e configurazione sono condivisi da chi usa la stessa istanza. Non è un'app multi-utente.
+- **Contenuti dei siti analizzati:** vengono passati all'AI come dati non fidati (avviso anti prompt-injection nei prompt, contesto RAG delimitato). È una mitigazione, non una garanzia: rileggi sempre i report.
+- **Richieste in uscita:** solo verso indirizzi pubblici, controllando anche l'IP effettivamente connesso (protezione da DNS rebinding); download limitati (HTML 5 MB, sitemap 10 MB) e sitemap lette con `defusedxml`.
+
 ### Test e controlli
 
 ```bash
-cd backend && python -m pytest tests          # 88 test: SSRF, impostazioni LLM, punteggio, regole, avvio app
+cd backend && python -m pytest tests          # 105 test: sicurezza, impostazioni LLM, cache AI, chat, stream, punteggio, ranking
 cd frontend/seo-dashboard && npm run lint && npm run typecheck && npm run build
 ```
+
+La CI GitHub Actions (`.github/workflows/ci.yml`) esegue gli stessi controlli a ogni push e pull request, più `npm audit` e `pip-audit`.
 
 ---
 
