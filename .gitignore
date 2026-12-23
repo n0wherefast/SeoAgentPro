@@ -10,10 +10,10 @@ yarn-error.log*
 SEO-AGENT/
 MIGRATION_GUIDE.md
 seo_detector.py.deprecated
-test.ipynb 
-test_engines.py
-test_ranking.py
-test_competitor.py
+/test.ipynb
+/test_engines.py
+/test_ranking.py
+/test_competitor.py
 PROJECT_REPORT.md
 SOCIAL_MEDIA.md
 RESOLUTION_REPORT.md
