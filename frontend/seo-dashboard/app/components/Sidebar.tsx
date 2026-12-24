@@ -2,55 +2,66 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FiHome, FiServer, FiBookOpen, FiZap, FiLayers, FiMessageCircle, FiSettings } from "react-icons/fi";
+import type { ComponentType } from "react";
+import { cn } from "./ui";
+import { NAV_GROUPS, SETTINGS_ITEM } from "./navigation";
+
+function NavLink({
+  href,
+  label,
+  icon: Icon,
+  active,
+}: {
+  href: string;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  active: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+        active ? "bg-raised text-ink" : "text-ink-muted hover:bg-raised/60 hover:text-ink"
+      )}
+    >
+      <Icon className={cn("h-4 w-4 shrink-0", active ? "text-accent" : "text-ink-subtle group-hover:text-ink-muted")} />
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+}
 
 export const Sidebar = () => {
   const path = usePathname();
 
-  const menu = [
-    { href: "/", label: "Home", icon: FiHome },
-    { href: "/quick-scan", label: "Quick Scan", icon: FiZap },
-    { href: "/full-scan", label: "Full Scan", icon: FiLayers },
-    { href: "/graph-scan", label: "Advanced AI Scan", icon: FiServer },
-    { href: "/knowledge-seo", label: "SEO Knowledge ", icon: FiBookOpen },
-    { href: "/chat", label: "AI Chat", icon: FiMessageCircle, FiSettings },
-  ];
-
   return (
-    <aside className="w-64 min-h-screen bg-slate-900/90 backdrop-blur-sm border-r border-slate-800 flex flex-col p-4 gap-6">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-full bg-emerald-500 flex items-center justify-center text-slate-900 font-bold">S</div>
-        <div>
-          <div className="text-lg font-semibold">SEO Agent</div>
-          <div className="text-xs text-slate-400">Dashboard</div>
+    <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-surface/60">
+      <div className="flex h-14 items-center gap-2.5 border-b border-line px-4">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-sm font-bold text-accent-ink">S</span>
+        <div className="leading-tight">
+          <p className="text-sm font-semibold text-ink">SEO Agent Pro</p>
+          <p className="text-[11px] text-ink-subtle">AI SEO audit</p>
         </div>
       </div>
 
-      <nav className="flex flex-col gap-2">
-        {menu.map((item) => {
-          const active = path === item.href;
-          const Icon = item.icon as any;
-          return (
-            <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined}>
-              <div
-                className={`relative flex items-center gap-3 px-3 py-2 rounded-lg transition-colors duration-150 ease-in-out group
-                  ${active ? "bg-slate-800/60" : "hover:bg-slate-800/50"}`}
-              >
-                <span
-                  className={`absolute left-0 top-1/2 -translate-y-1/2 h-8 w-1 rounded-r-full transition-opacity duration-150
-                    ${active ? "bg-emerald-400 opacity-100" : "opacity-0"}`}
-                />
-
-                <Icon className={`text-lg shrink-0 ${active ? "text-emerald-300" : "text-slate-300 group-hover:text-slate-100"}`} />
-
-                <span className={`text-sm font-medium ${active ? "text-emerald-200" : "text-slate-300"}`}>{item.label}</span>
-              </div>
-            </Link>
-          );
-        })}
+      <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4" aria-label="Navigazione principale">
+        {NAV_GROUPS.map((group, i) => (
+          <div key={group.label ?? i} className="flex flex-col gap-0.5">
+            {group.label && (
+              <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wider text-ink-subtle">{group.label}</p>
+            )}
+            {group.items.map((item) => (
+              <NavLink key={item.href} {...item} active={path === item.href} />
+            ))}
+          </div>
+        ))}
       </nav>
 
-      <div className="mt-auto text-xs text-slate-500">v1.0.0 — AI-Powered SEO</div>
+      <div className="border-t border-line px-3 py-3">
+        <NavLink {...SETTINGS_ITEM} active={path === SETTINGS_ITEM.href} />
+        <p className="px-3 pt-2 text-[11px] text-ink-subtle">v1.1.0</p>
+      </div>
     </aside>
   );
 };

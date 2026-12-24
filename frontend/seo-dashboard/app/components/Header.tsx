@@ -1,15 +1,15 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { LLMSelector } from "./LLMSelector";
+import { sectionTitle } from "./navigation";
 
 export const Header = () => {
+  const path = usePathname();
   return (
-    <header className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-900/50 backdrop-blur-xl">
-      <h1 className="text-xl font-semibold">SEO Dashboard</h1>
-      <div className="flex items-center gap-4">
-        <LLMSelector />
-        <span className="text-sm text-slate-300">v1.0.0</span>
-      </div>
+    <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line bg-canvas/80 px-6 backdrop-blur">
+      <p className="text-sm font-medium text-ink">{sectionTitle(path)}</p>
+      <LLMSelector />
     </header>
   );
 };

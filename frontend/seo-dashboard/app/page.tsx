@@ -1,59 +1,109 @@
-﻿import React from 'react'
+﻿import Link from "next/link";
+import { FiArrowRight, FiBookOpen, FiCode, FiCpu, FiLayers, FiMessageSquare, FiTrendingUp, FiZap } from "react-icons/fi";
 
-function page() {
+const MODES = [
+  {
+    href: "/quick-scan",
+    icon: FiZap,
+    title: "Quick Scan",
+    time: "~5 secondi",
+    desc: "Problemi on-page, meta tag, struttura e controlli tecnici essenziali.",
+  },
+  {
+    href: "/full-scan",
+    icon: FiLayers,
+    title: "Full Scan",
+    time: "1–2 minuti",
+    desc: "Performance, sitemap, fix AI, schema markup, roadmap e confronto con un competitor.",
+  },
+  {
+    href: "/graph-scan",
+    icon: FiCpu,
+    title: "Audit avanzato AI",
+    time: "2–4 minuti",
+    desc: "Scoperta automatica dei competitor, keyword gap e report completo esportabile in PDF.",
+  },
+];
+
+const FEATURES = [
+  { icon: FiCode, title: "Fix pronti da copiare", desc: "Codice generato per lo stack rilevato del sito." },
+  { icon: FiTrendingUp, title: "Analisi competitor", desc: "Radar, keyword gap e strategia AI." },
+  { icon: FiMessageSquare, title: "AI Chat con RAG", desc: "Domande sulle tue scansioni e sui PDF caricati." },
+  { icon: FiBookOpen, title: "Knowledge SEO", desc: "Glossario di concetti, Core Web Vitals e best practice." },
+];
+
+export default function HomePage() {
   return (
-   <main className="min-h-screen bg-linear-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-50">
-       <div className="mx-auto w-full max-w-7xl px-3 sm:px-4 py-6 sm:py-8">
+    <div className="space-y-8">
+      <header className="pt-2">
+        <p className="text-xs font-medium uppercase tracking-wider text-accent">SEO Agent Pro</p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">Audit SEO con intelligenza artificiale</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
+          Analisi tecnica e on-page, confronto con i competitor e correzioni generate dall&apos;AI. Scegli una modalità di
+          scansione per iniziare.
+        </p>
+      </header>
 
-        {/* Hero */}
-        <section className="mb-10 text-center py-12">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-500/20 mb-4">
-            <span className="text-3xl">🚀</span>
-          </div>
-          <h1 className="text-4xl font-bold mb-3 bg-linear-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
-            SEO Agent Pro
-          </h1>
-          <p className="text-lg text-slate-300 max-w-2xl mx-auto">
-            Piattaforma AI-powered per audit SEO completi, competitor analysis e fix automatici.
-            Seleziona una modalità di scansione dal menu laterale per iniziare.
-          </p>
-        </section>
+      <section aria-labelledby="modes" className="space-y-3">
+        <h2 id="modes" className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+          Modalità di scansione
+        </h2>
+        <div className="grid gap-4 md:grid-cols-3">
+          {MODES.map(({ href, icon: Icon, title, time, desc }) => (
+            <Link
+              key={href}
+              href={href}
+              className="group flex flex-col rounded-xl border border-line bg-surface p-5 transition-colors hover:border-line-strong hover:bg-raised/40"
+            >
+              <div className="flex items-center justify-between">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-raised text-accent">
+                  <Icon className="h-[18px] w-[18px]" />
+                </span>
+                <span className="text-xs text-ink-subtle">{time}</span>
+              </div>
+              <h3 className="mt-4 text-sm font-semibold text-ink">{title}</h3>
+              <p className="mt-1 flex-1 text-sm leading-relaxed text-ink-muted">{desc}</p>
+              <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-accent">
+                Avvia <FiArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
 
-        {/* Features overview */}
-        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
-          {[
-            { icon: "⚡", title: "Quick Scan", desc: "Analisi SEO rapida in ~5 secondi. Identifica problemi critici di on-page, meta tag e struttura." },
-            { icon: "🔍", title: "Full Scan", desc: "Scansione completa con performance, autorità, AI fixes, schema markup e roadmap strategica." },
-            { icon: "🕸️", title: "Advanced Audit AI", desc: "Audit avanzato con competitor analysis, keyword gap, clustering e report AI generato." },
-            { icon: "🤖", title: "AI Autofix", desc: "Suggerimenti di codice pronti da copiare, generati specificamente per lo stack del sito analizzato." },
-            { icon: "📊", title: "Competitor Analysis", desc: "Confronto diretto con competitor: radar chart, keyword gap, authority score e strategia." },
-            { icon: "📚", title: "SEO Knowledge", desc: "Glossario completo di concetti SEO, Core Web Vitals, technical SEO e best practice." },
-          ].map((feat) => (
-            <div key={feat.title} className="bg-slate-900/50 border border-slate-800 rounded-xl p-6">
-              <span className="text-2xl mb-2 block">{feat.icon}</span>
-              <h3 className="text-base font-semibold text-slate-100 mb-1">{feat.title}</h3>
-              <p className="text-sm text-slate-400 leading-relaxed">{feat.desc}</p>
+      <section aria-labelledby="features" className="space-y-3">
+        <h2 id="features" className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+          Cosa ottieni
+        </h2>
+        <div className="grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+          {FEATURES.map(({ icon: Icon, title, desc }) => (
+            <div key={title} className="bg-surface p-5">
+              <Icon className="h-4 w-4 text-ink-subtle" />
+              <h3 className="mt-3 text-sm font-medium text-ink">{title}</h3>
+              <p className="mt-1 text-sm text-ink-muted">{desc}</p>
             </div>
           ))}
-        </section>
+        </div>
+      </section>
 
-        {/* Quick tips */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-950/40 p-6">
-          <h2 className="text-lg font-semibold text-slate-200 mb-4">💡 Come iniziare</h2>
-          <ol className="list-decimal list-inside space-y-2 text-sm text-slate-300">
-            <li>Seleziona <span className="text-emerald-400 font-medium">Quick Scan</span> per un&apos;analisi veloce o <span className="text-emerald-400 font-medium">Full Scan</span> per un report completo.</li>
-            <li>Inserisci l&apos;URL del sito da analizzare e, opzionalmente, un competitor per il confronto.</li>
-            <li>Attendi il completamento: i risultati appariranno automaticamente con score, fix e roadmap.</li>
-            <li>Usa <span className="text-emerald-400 font-medium">Advanced Audit AI</span> per un&apos;analisi approfondita con competitor discovery automatico.</li>
-          </ol>
-        </section>
-
-        <footer className="mt-10 text-center text-xs text-slate-600">
-          v1.0.0 — Multi-LLM: OpenAI · Anthropic · Mistral/Devstral · Llama (Ollama) — LangChain, Tavily &amp; Next.js
-        </footer>
-      </div>
-    </main>
-  )
+      <section className="rounded-xl border border-line bg-surface p-5">
+        <h2 className="text-sm font-semibold text-ink">Come iniziare</h2>
+        <ol className="mt-3 space-y-2 text-sm text-ink-muted">
+          {[
+            <>Configura un provider AI in <Link href="/settings" className="text-accent hover:underline">Impostazioni</Link> (serve per fix, report e chat).</>,
+            <>Avvia una <span className="text-ink">Quick Scan</span> per un controllo veloce o una <span className="text-ink">Full Scan</span> per il report completo.</>,
+            <>Aggiungi l&apos;URL di un competitor per il confronto diretto.</>,
+            <>Usa l&apos;<span className="text-ink">AI Chat</span> per approfondire i risultati delle scansioni.</>,
+          ].map((step, i) => (
+            <li key={i} className="flex gap-3">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line-strong text-[11px] tabular-nums text-ink-muted">
+                {i + 1}
+              </span>
+              <span>{step}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
 }
-
-export default page

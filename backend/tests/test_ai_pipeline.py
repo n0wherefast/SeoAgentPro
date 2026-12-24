@@ -135,8 +135,7 @@ def test_full_scan_streams_ai_steps_and_survives_a_failing_one(monkeypatch):
     page = {"url": "https://example.com", "title": "T", "paragraphs": ["testo"], "headings": {}}
     monkeypatch.setattr(scan_full, "validate_url", lambda u: u)
     monkeypatch.setattr(scan_full, "smart_scrape_url", lambda u: dict(page))
-    monkeypatch.setattr(scan_full, "detect_seo_issues_unified", lambda s: [])
-    monkeypatch.setattr(scan_full, "run_technical_checks", lambda s, u: {"technical_errors": [], "technical_flags": {}})
+    monkeypatch.setattr(scan_full, "analyze_page", lambda s, h, u: ([], {"technical_errors": [], "technical_flags": {}}))
     monkeypatch.setattr(scan_full, "run_performance_engine", lambda u: {"performance_score": 90})
 
     import app.modules.ai_fix_agents as fix

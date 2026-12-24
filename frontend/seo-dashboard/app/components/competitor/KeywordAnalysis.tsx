@@ -1,15 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { FiArrowRight, FiFileText, FiFlag, FiGrid, FiKey, FiLink } from "react-icons/fi";
+import { Badge, CollapsibleCard, SectionLabel, chart, chartTooltip, toneHex, type Tone } from "../ui";
 
 interface ClusterData {
   clusters?: Record<string, string[]>;
@@ -28,287 +21,156 @@ interface Props {
   data: KeywordAnalysisData;
 }
 
+const ACTION_SUGGESTIONS = [
+  "Crea una guida completa su questo tema",
+  "Scrivi un articolo di confronto o recensione",
+  "Prepara una FAQ dettagliata",
+  "Crea un tutorial passo-passo",
+  "Scrivi un caso studio con esempi pratici",
+  "Prepara una checklist scaricabile",
+];
+
+const CLUSTER_TIPS = [
+  { icon: FiFileText, title: "Un contenuto per cluster", text: "Ogni cluster diventa una pagina o un articolo dedicato" },
+  { icon: FiGrid, title: "Struttura il sito", text: "Usa i cluster come categorie o sezioni" },
+  { icon: FiLink, title: "Collega le pagine", text: "Link interni tra keyword dello stesso cluster" },
+  { icon: FiFlag, title: "Parti dai gap", text: "Inizia dai cluster con più keyword mancanti" },
+];
+
+function normalizeKeywords(keywords: Array<{ kw: string; score?: number } | string> | undefined): string[] {
+  return (keywords ?? []).map((k) => (typeof k === "string" ? k : k.kw));
+}
+
+function normalizeClusters(raw: KeywordAnalysisData["clusters"]): { clusters: string[][]; centroids: string[][] } {
+  if (!raw) return { clusters: [], centroids: [] };
+  // { clusters: {...}, centroids: [...] }
+  if (!Array.isArray(raw) && "clusters" in raw && typeof raw.clusters === "object") {
+    const obj = raw as ClusterData;
+    return { clusters: Object.values(obj.clusters || {}), centroids: obj.centroids || [] };
+  }
+  // legacy: plain array
+  if (Array.isArray(raw)) return { clusters: raw, centroids: [] };
+  // { 0: [...], 1: [...] }
+  return { clusters: Object.values(raw as Record<string, string[]>), centroids: [] };
+}
+
+function Chips({ items, tone, limit = 30 }: { items: string[]; tone: Tone; limit?: number }) {
+  return (
+    <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+      {items.slice(0, limit).map((kw) => (
+        <Badge key={kw} tone={tone} className="text-xs">
+          {kw}
+        </Badge>
+      ))}
+      {items.length > limit && <span className="px-1.5 py-0.5 text-xs text-ink-subtle">+{items.length - limit} altre</span>}
+    </div>
+  );
+}
+
 export function KeywordAnalysis({ data }: Props) {
-  const [isOpen, setIsOpen] = useState(true);
-
-  // Normalizza keywords (possono essere oggetti {kw, score} o stringhe)
-  const normalizeKeywords = (keywords: Array<{ kw: string; score?: number } | string> | undefined) => {
-    if (!keywords) return [];
-    return keywords.map(k => typeof k === 'string' ? k : k.kw);
-  };
-
   const yourKeywords = normalizeKeywords(data.your_keywords);
   const compKeywords = normalizeKeywords(data.competitor_keywords);
+  const gap = data.keyword_gap ?? [];
+  const overlap = data.keyword_overlap ?? [];
+  const { clusters, centroids } = normalizeClusters(data.clusters);
 
-  const keywordChartData = [
-    {
-      name: "Le Tue Keywords",
-      count: yourKeywords.length,
-      fill: "#10b981",
-    },
-    {
-      name: "Keywords Competitor",
-      count: compKeywords.length,
-      fill: "#f97316",
-    },
-    {
-      name: "In Comune",
-      count: data.keyword_overlap?.length ?? 0,
-      fill: "#22d3ee",
-    },
-    {
-      name: "Gap (ti mancano)",
-      count: data.keyword_gap?.length ?? 0,
-      fill: "#ef4444",
-    },
+  const chartData = [
+    { name: "Le tue keyword", count: yourKeywords.length, fill: chart.you },
+    { name: "Keyword competitor", count: compKeywords.length, fill: chart.competitor },
+    { name: "In comune", count: overlap.length, fill: toneHex.neutral },
+    { name: "Gap (ti mancano)", count: gap.length, fill: toneHex.warning },
   ];
 
-  // Process clusters - gestisce entrambi i formati
-  const getClustersData = (): { clusters: string[][]; centroids: string[][] } => {
-    if (!data.clusters) return { clusters: [], centroids: [] };
-    
-    // Formato: { clusters: {...}, centroids: [...] }
-    if ('clusters' in data.clusters && typeof data.clusters.clusters === 'object') {
-      const clusterObj = data.clusters as ClusterData;
-      const clustersArray = Object.values(clusterObj.clusters || {});
-      return {
-        clusters: clustersArray,
-        centroids: clusterObj.centroids || []
-      };
-    }
-    
-    // Formato legacy: array diretto o oggetto
-    if (Array.isArray(data.clusters)) {
-      return { clusters: data.clusters, centroids: [] };
-    }
-    
-    // Formato: oggetto {0: [...], 1: [...]}
-    return { 
-      clusters: Object.values(data.clusters as Record<string, string[]>), 
-      centroids: [] 
-    };
-  };
-
-  const { clusters: clustersArray, centroids } = getClustersData();
-
   return (
-    <section className="rounded-2xl border border-blue-500/40 bg-linear-to-br from-slate-900 via-slate-900 to-blue-950/20 overflow-hidden shadow-xl">
-      {/* Header */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-5 hover:bg-white/5 transition-all duration-300"
-      >
-        <div className="flex items-center gap-4">
-          <span className="text-3xl">🔑</span>
-          <div className="text-left">
-            <h3 className="text-xl font-bold text-blue-400">Keyword Analysis</h3>
-            <p className="text-sm text-slate-500">
-              {data.keyword_gap?.length ?? 0} gap, {data.keyword_overlap?.length ?? 0} in comune
-            </p>
-          </div>
-        </div>
-        <div className={`w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`}>
-          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-      </button>
-
-      {/* Content */}
-      {isOpen && (
-        <div className="p-6 pt-2 border-t border-slate-700/30 space-y-6">
-          {/* Summary Chart */}
-          <div className="rounded-xl bg-slate-900/60 p-4 h-64 border border-slate-700/30">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={keywordChartData} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis type="number" stroke="#9ca3af" fontSize={12} />
-                <YAxis dataKey="name" type="category" width={140} stroke="#9ca3af" fontSize={12} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: "#1e293b", border: "1px solid #475569", borderRadius: "8px" }}
-                  labelStyle={{ color: "#e2e8f0" }}
-                />
-                <Bar dataKey="count" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Keyword Gap */}
-          {data.keyword_gap && data.keyword_gap.length > 0 && (
-            <div className="space-y-3">
-              <h4 className="font-semibold text-rose-400 flex items-center gap-2">
-                <span>🔴</span>
-                Keywords che ti Mancano ({data.keyword_gap.length})
-              </h4>
-              <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-4 bg-rose-500/10 rounded-xl border border-rose-500/30">
-                {data.keyword_gap.slice(0, 30).map((kw) => (
-                  <span
-                    key={kw}
-                    className="bg-rose-950/60 text-rose-200 text-sm px-3 py-1.5 rounded-full border border-rose-800/50"
-                  >
-                    {kw}
-                  </span>
+    <CollapsibleCard
+      title="Analisi keyword"
+      description={`${gap.length} keyword mancanti, ${overlap.length} in comune`}
+      icon={FiKey}
+    >
+      <div className="space-y-6">
+        <div className="h-56 rounded-lg border border-line bg-canvas/40 p-4">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} layout="vertical" margin={{ top: 0, right: 16, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} horizontal={false} />
+              <XAxis type="number" stroke={chart.axis} fontSize={12} tickLine={false} axisLine={{ stroke: chart.grid }} allowDecimals={false} />
+              <YAxis dataKey="name" type="category" width={140} stroke={chart.axis} fontSize={12} tickLine={false} axisLine={false} />
+              <Tooltip {...chartTooltip} />
+              <Bar dataKey="count" name="Keyword" radius={[0, 4, 4, 0]} maxBarSize={28}>
+                {chartData.map((d) => (
+                  <Cell key={d.name} fill={d.fill} />
                 ))}
-                {data.keyword_gap.length > 30 && (
-                  <span className="text-slate-400 text-sm px-3 py-1.5 italic">
-                    +{data.keyword_gap.length - 30} altre
-                  </span>
-                )}
-              </div>
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="grid gap-5 md:grid-cols-2">
+          {gap.length > 0 && (
+            <div>
+              <SectionLabel>Keyword che ti mancano ({gap.length})</SectionLabel>
+              <Chips items={gap} tone="warning" />
             </div>
           )}
-
-          {/* Keyword Overlap */}
-          {data.keyword_overlap && data.keyword_overlap.length > 0 && (
-            <div className="space-y-3">
-              <h4 className="font-semibold text-emerald-400 flex items-center gap-2">
-                <span>✅</span>
-                Keywords in Comune ({data.keyword_overlap.length})
-              </h4>
-              <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-4 bg-emerald-500/10 rounded-xl border border-emerald-500/30">
-                {data.keyword_overlap.slice(0, 30).map((kw) => (
-                  <span
-                    key={kw}
-                    className="bg-emerald-950/60 text-emerald-200 text-sm px-3 py-1.5 rounded-full border border-emerald-800/50"
-                  >
-                    {kw}
-                  </span>
-                ))}
-                {data.keyword_overlap.length > 30 && (
-                  <span className="text-slate-400 text-sm px-3 py-1.5 italic">
-                    +{data.keyword_overlap.length - 30} altre
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Clusters */}
-          {clustersArray.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h4 className="font-semibold text-sky-400 flex items-center gap-2">
-                  <span>🎯</span>
-                  Keyword Clusters ({clustersArray.length})
-                </h4>
-              </div>
-              
-              {/* Spiegazione pratica */}
-              <div className="rounded-xl bg-sky-500/10 border border-sky-500/30 p-4 space-y-3">
-                <div className="flex gap-3">
-                  <span className="text-2xl">💡</span>
-                  <div>
-                    <h5 className="text-base font-semibold text-sky-300 mb-2">Cosa sono e come usarli?</h5>
-                    <p className="text-sm text-slate-400 leading-relaxed">
-                      I <strong className="text-sky-300">keyword clusters</strong> raggruppano parole chiave simili per argomento. 
-                      Ogni cluster rappresenta un <strong className="text-white">tema specifico</strong> su cui potresti creare contenuti.
-                    </p>
-                  </div>
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3 pt-3 border-t border-sky-500/20">
-                  <div className="flex gap-2">
-                    <span className="text-lg">📝</span>
-                    <div>
-                      <p className="text-sm font-medium text-slate-200">Crea un articolo per cluster</p>
-                      <p className="text-xs text-slate-500">Ogni cluster = 1 pagina/articolo dedicato</p>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <span className="text-lg">🏗️</span>
-                    <div>
-                      <p className="text-sm font-medium text-slate-200">Struttura il sito</p>
-                      <p className="text-xs text-slate-500">Usa i cluster come categorie/sezioni</p>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <span className="text-lg">🔗</span>
-                    <div>
-                      <p className="text-sm font-medium text-slate-200">Collega le pagine</p>
-                      <p className="text-xs text-slate-500">Link interni tra keywords dello stesso cluster</p>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <span className="text-lg">🎯</span>
-                    <div>
-                      <p className="text-sm font-medium text-slate-200">Prioritizza i gap</p>
-                      <p className="text-xs text-slate-500">Inizia dai cluster con più keywords mancanti</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {clustersArray.slice(0, 6).map((cluster, idx) => {
-                  const clusterKeywords = Array.isArray(cluster) ? cluster : [String(cluster)];
-                  const centroidTerms = centroids[idx] || [];
-                  
-                  // Suggerimento azione basato sul cluster
-                  const actionSuggestions = [
-                    "Crea una guida completa su questo tema",
-                    "Scrivi un articolo di confronto/recensione",
-                    "Prepara una FAQ dettagliata",
-                    "Crea un tutorial passo-passo",
-                    "Scrivi un caso studio/esempio pratico",
-                    "Prepara una checklist scaricabile",
-                  ];
-                  
-                  return (
-                    <div
-                      key={idx}
-                      className="rounded-xl bg-slate-800/50 border border-sky-500/30 overflow-hidden"
-                    >
-                      {/* Header con centroid */}
-                      <div className="bg-sky-500/10 px-4 py-3 border-b border-sky-500/20">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-semibold text-sky-300 uppercase tracking-wide">
-                            Cluster {idx + 1}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {clusterKeywords.length} keywords
-                          </span>
-                        </div>
-                        {centroidTerms.length > 0 && (
-                          <p className="text-sm font-medium text-white">
-                            {centroidTerms.slice(0, 3).join(" • ")}
-                          </p>
-                        )}
-                      </div>
-                      
-                      {/* Keywords list */}
-                      <div className="p-4 space-y-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {clusterKeywords.slice(0, 8).map((kw, kwIdx) => (
-                            <span
-                              key={kwIdx}
-                              className="bg-sky-950/60 text-sky-200 text-xs px-2 py-1 rounded-md border border-sky-800/40"
-                            >
-                              {kw}
-                            </span>
-                          ))}
-                          {clusterKeywords.length > 8 && (
-                            <span className="text-xs text-slate-500 px-2 py-1">
-                              +{clusterKeywords.length - 8}
-                            </span>
-                          )}
-                        </div>
-                        
-                        {/* Azione suggerita */}
-                        <div className="pt-2 border-t border-slate-700/50">
-                          <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                            <span className="text-amber-400">💡</span>
-                            <span className="text-amber-300/80">{actionSuggestions[idx % actionSuggestions.length]}</span>
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+          {overlap.length > 0 && (
+            <div>
+              <SectionLabel>Keyword in comune ({overlap.length})</SectionLabel>
+              <Chips items={overlap} tone="neutral" />
             </div>
           )}
         </div>
-      )}
-    </section>
+
+        {clusters.length > 0 && (
+          <div className="space-y-4">
+            <SectionLabel>Cluster tematici ({clusters.length})</SectionLabel>
+            <div className="rounded-lg border border-line bg-raised/30 p-4">
+              <p className="text-sm text-ink-muted">
+                I cluster raggruppano keyword simili per argomento: ognuno è un tema su cui creare contenuti.
+              </p>
+              <div className="mt-3 grid gap-3 border-t border-line pt-3 sm:grid-cols-2">
+                {CLUSTER_TIPS.map(({ icon: Icon, title, text }) => (
+                  <div key={title} className="flex gap-2.5">
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-ink-subtle" />
+                    <div>
+                      <p className="text-sm text-ink">{title}</p>
+                      <p className="text-xs text-ink-muted">{text}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {clusters.slice(0, 6).map((cluster, idx) => {
+                const keywords = Array.isArray(cluster) ? cluster : [String(cluster)];
+                const centroidTerms = centroids[idx] || [];
+                return (
+                  <div key={idx} className="flex flex-col overflow-hidden rounded-lg border border-line">
+                    <div className="border-b border-line bg-raised/40 px-4 py-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">Cluster {idx + 1}</span>
+                        <span className="text-xs text-ink-subtle">{keywords.length} keyword</span>
+                      </div>
+                      {centroidTerms.length > 0 && <p className="mt-0.5 text-sm font-medium text-ink">{centroidTerms.slice(0, 3).join(" · ")}</p>}
+                    </div>
+                    <div className="flex flex-1 flex-col gap-3 p-4">
+                      <div className="flex flex-wrap gap-1.5">
+                        {keywords.slice(0, 8).map((kw, kwIdx) => (
+                          <Badge key={kwIdx}>{kw}</Badge>
+                        ))}
+                        {keywords.length > 8 && <span className="text-xs text-ink-subtle">+{keywords.length - 8}</span>}
+                      </div>
+                      <p className="mt-auto flex items-center gap-1.5 border-t border-line pt-2.5 text-xs text-ink-muted">
+                        <FiArrowRight className="h-3.5 w-3.5 text-accent" />
+                        {ACTION_SUGGESTIONS[idx % ACTION_SUGGESTIONS.length]}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </CollapsibleCard>
   );
 }

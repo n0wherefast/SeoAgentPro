@@ -2,7 +2,6 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { ScanFullResponse } from "../types/scanFull";
-import { ScoreCards } from "../components/ScoreCards";
 import { FullScan } from "../components/FullScan";
 import { QuickScanResults } from "../components/QuickScanResults";
 import { ScanProgress, advanceProgress } from "../components/ScanProgress";
@@ -13,6 +12,8 @@ import { TargetKeywordAnalysis } from "../components/TargetKeywordAnalysis";
 import { API_BASE } from "@/lib/api";
 import { openScanStream } from "@/lib/sse";
 import { saveScanContext } from "@/lib/scanHistory";
+import { FiLayers, FiSearch } from "react-icons/fi";
+import { Alert, EmptyState, PageHeader } from "../components/ui";
 
 type PartialScan = Partial<ScanFullResponse> & {
   target_keyword_analysis?: any;
@@ -55,7 +56,7 @@ export default function FullScanPage() {
     setLoading(true);
     setScanComplete(false);
     setData({ url: target });
-    setProgress({ step: "start", message: "Full Scan...", percentage: 5 });
+    setProgress({ step: "start", message: "Avvio Full Scan", percentage: 5 });
 
     const params = new URLSearchParams({ url: target });
     if (competitor.trim()) params.set("competitor_url", competitor.trim());
@@ -87,82 +88,62 @@ export default function FullScanPage() {
   };
 
   return (
-    <main className="min-h-screen bg-linear-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-50">
-      <div className="mx-auto w-full max-w-7xl px-3 sm:px-4 py-6 sm:py-8">
-        <header className="mb-8 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">SEO Full Scan</h1>
-            <p className="text-sm text-slate-300">
-              Scanner SEO, confronto competitor, fix automatici e report AI.
-            </p>
-            
-          </div>
+    <div>
+      <PageHeader
+        icon={FiLayers}
+        title="Full Scan"
+        description="Audit completo: analisi tecnica, performance, sitemap, report AI e confronto con un competitor."
+      />
 
-        </header>
+      <ScanForm
+        url={url}
+        setUrl={setUrl}
+        competitor={competitor}
+        setCompetitor={setCompetitor}
+        keywords={keywords}
+        setKeywords={setKeywords}
+        loading={loading}
+        scanType={scanType}
+        setScanType={setScanType}
+        showFullOption={true}
+        showQuickOption={false}
+        showExtras={true}
+        onSubmit={handleSubmit}
+      />
 
+      {(loading || progress) && <ScanProgress progress={progress} />}
 
-        <section className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4 md:p-6">
-          <ScanForm
-            url={url}
-            setUrl={setUrl}
-            competitor={competitor}
-            setCompetitor={setCompetitor}
-            keywords={keywords}
-            setKeywords={setKeywords}
-            loading={loading}
-            scanType={scanType}
-            setScanType={setScanType}
-            showFullOption={true}
-            showQuickOption={false}
-            showExtras={true}
-            onSubmit={handleSubmit}
-          />
-           
+      {error && (
+        <Alert tone="danger" title="Scansione non riuscita" className="mt-4">
+          {error}
+        </Alert>
+      )}
 
-          {(loading || progress) && (
-            <ScanProgress progress={progress} />
+      {data && !error && scanComplete && (
+        <div className="mt-8 space-y-8">
+          <QuickScanResults data={data} />
+
+          <FullScan data={data as ScanFullResponse} />
+
+          {data.target_keyword_analysis?.keywords && <TargetKeywordAnalysis analysis={data.target_keyword_analysis} />}
+
+          {data.competitor_error && (
+            <Alert tone="warning" title="Analisi competitor non riuscita">
+              {data.competitor_error.message}
+            </Alert>
           )}
 
-          {error && (
-            <p className="mt-4 rounded-xl border border-rose-900/60 bg-rose-950/30 px-4 py-3 text-sm text-rose-200">
-              {error}
-            </p>
-          )}
-        </section>
+          {data.ranking && <CompetitorAnalysis data={data as ScanFullResponse} />}
+        </div>
+      )}
 
-        {data && !error && scanComplete && (
-          <div className="mt-8 space-y-8">
-            {/* SCORE CARDS - visualizza sempre se ci sono dati */}
-            {data.seo_score && <ScoreCards data={data as ScanFullResponse} />}
-            
-            {/* QUICK SCAN RESULTS - mostra problemi e analisi tecnica */}
-            <QuickScanResults data={data} />
-            
-            {/*  (FULL SCAN) */}
-            <FullScan data={data as ScanFullResponse} />
-
-            {/* TARGET KEYWORD ANALYSIS - mostra dove appaiono le keyword target */}
-            {data.target_keyword_analysis?.keywords && (
-              <TargetKeywordAnalysis analysis={data.target_keyword_analysis} />
-            )}
-
-            {data.competitor_error && (
-              <p className="rounded-xl border border-amber-900/60 bg-amber-950/30 px-4 py-3 text-sm text-amber-200">
-                Analisi competitor non riuscita: {data.competitor_error.message}
-              </p>
-            )}
-
-            {/* COMPETITOR ANALYSIS SECTION - include radar, ranking, keywords, strategy */}
-            {data.ranking && <CompetitorAnalysis data={data as ScanFullResponse} />}
-          </div>
-        )}
-
-        {!data && !loading && !error && (
-          <p className="mt-6 text-sm text-slate-400">
-            Inserisci un URL (e opzionalmente un competitor) per vedere il report completo.
-          </p>
-        )}
-      </div>
-    </main>
+      {!data && !loading && !error && (
+        <div className="mt-6">
+          <EmptyState icon={FiSearch} title="Nessuna scansione avviata">
+            Inserisci un URL, e se vuoi un competitor e alcune keyword, per generare il report completo.
+          </EmptyState>
+        </div>
+      )}
+    </div>
   );
 }

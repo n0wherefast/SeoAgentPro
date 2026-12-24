@@ -13,6 +13,23 @@ Each issue is a dict with:
 import re
 from typing import Dict, List
 
+# Thresholds shared by every scan. The dashboard mirrors them in
+# frontend/seo-dashboard/lib/seoRules.ts: change both together.
+TITLE_MIN, TITLE_MAX = 30, 60
+DESCRIPTION_MIN, DESCRIPTION_MAX = 120, 160
+MIN_WORDS, MAX_WORDS = 300, 3000
+MIN_INTERNAL_LINKS = 3
+HEAVY_PAGE_KB = 2000
+
+
+def page_word_count(scraped: Dict) -> int:
+    """Words of visible text, as counted by the scraper (fallback: paragraphs only)."""
+    count = scraped.get("word_count")
+    if isinstance(count, (int, float)) and count >= 0:
+        return int(count)
+    paragraphs = scraped.get("paragraphs") or []
+    return len(" ".join(p for p in paragraphs if isinstance(p, str)).split())
+
 
 def _issue(id_, category, severity, penalty, difficulty, description, suggested_fix, snippet_code=None):
     issue = {
@@ -58,21 +75,21 @@ def detect_seo_issues_unified(scraped: Dict) -> List[Dict]:
         errors.append(_issue(
             "missing_title", "technical", "error", 15, "easy",
             "Meta title assente.",
-            "Aggiungi un tag <title> con la keyword principale (50-60 caratteri).",
+            f"Aggiungi un tag <title> con la keyword principale ({TITLE_MIN}-{TITLE_MAX} caratteri).",
             "<title>Titolo Ottimizzato - keyword principale</title>",
         ))
-    elif len(title) < 20:
+    elif len(title) < TITLE_MIN:
         errors.append(_issue(
             "short_title", "onpage", "warning", 8, "easy",
-            f"Title troppo breve ({len(title)} char). Non massimizzi lo spazio.",
-            "Espandi il title a 50-60 caratteri.",
+            f"Title troppo breve ({len(title)} caratteri). Non sfrutti lo spazio in SERP.",
+            f"Espandi il title a {TITLE_MIN}-{TITLE_MAX} caratteri.",
         ))
-    elif len(title) > 60:
+    elif len(title) > TITLE_MAX:
         errors.append(_issue(
             "long_title", "onpage", "warning", 6, "easy",
-            f"Title lungo ({len(title)} char). Verrà troncato nelle SERP.",
-            "Riduci il title sotto 60 caratteri.",
-            f"<title>{title[:57]}...</title>",
+            f"Title lungo ({len(title)} caratteri). Verrà troncato nelle SERP.",
+            f"Riduci il title a {TITLE_MIN}-{TITLE_MAX} caratteri.",
+            f"<title>{title[:TITLE_MAX - 3]}...</title>",
         ))
 
     # 2. META DESCRIPTION
@@ -80,20 +97,20 @@ def detect_seo_issues_unified(scraped: Dict) -> List[Dict]:
         errors.append(_issue(
             "missing_meta_description", "onpage", "warning", 10, "easy",
             "Meta description mancante. Riduce il CTR.",
-            "Aggiungi meta description di 140-160 caratteri.",
-            '<meta name="description" content="Breve descrizione ottimizzata (140-160 char)">',
+            f"Aggiungi una meta description di {DESCRIPTION_MIN}-{DESCRIPTION_MAX} caratteri.",
+            f'<meta name="description" content="Breve descrizione ottimizzata ({DESCRIPTION_MIN}-{DESCRIPTION_MAX} caratteri)">',
         ))
-    elif len(meta_description) < 70:
+    elif len(meta_description) < DESCRIPTION_MIN:
         errors.append(_issue(
             "short_meta_description", "onpage", "notice", 4, "easy",
-            f"Meta description troppo breve ({len(meta_description)} char).",
-            "Allunga a 140-160 caratteri per massimo CTR.",
+            f"Meta description troppo breve ({len(meta_description)} caratteri).",
+            f"Allungala a {DESCRIPTION_MIN}-{DESCRIPTION_MAX} caratteri per migliorare il CTR.",
         ))
-    elif len(meta_description) > 160:
+    elif len(meta_description) > DESCRIPTION_MAX:
         errors.append(_issue(
             "long_meta_description", "onpage", "warning", 5, "easy",
-            f"Meta description troppo lunga ({len(meta_description)} char). Verrà troncata.",
-            "Riduci a 140-160 caratteri.",
+            f"Meta description troppo lunga ({len(meta_description)} caratteri). Verrà troncata.",
+            f"Riducila a {DESCRIPTION_MIN}-{DESCRIPTION_MAX} caratteri.",
         ))
 
     # 3. H1
@@ -214,7 +231,7 @@ def detect_seo_issues_unified(scraped: Dict) -> List[Dict]:
 
     # 13. INTERNAL LINKS
     internal_links = [l for l in links if isinstance(l, dict) and not l.get("is_external")]
-    if len(internal_links) < 3:
+    if len(internal_links) < MIN_INTERNAL_LINKS:
         errors.append(_issue(
             "poor_internal_linking", "structure", "warning", 10, "medium",
             f"Pochi link interni ({len(internal_links)}). Rischio pagina orfana.",
@@ -223,7 +240,7 @@ def detect_seo_issues_unified(scraped: Dict) -> List[Dict]:
 
     # 14. PAGE SIZE
     page_size = scraped.get("page_size_kb") or 0
-    if page_size > 2000:
+    if page_size > HEAVY_PAGE_KB:
         errors.append(_issue(
             "heavy_page", "performance", "warning", 8, "hard",
             f"Pagina molto pesante ({int(page_size)}KB). Rallenta caricamento.",
@@ -231,14 +248,14 @@ def detect_seo_issues_unified(scraped: Dict) -> List[Dict]:
         ))
 
     # 15. CONTENT LENGTH
-    word_count = len(full_text.split())
-    if word_count < 300:
+    word_count = page_word_count(scraped)
+    if word_count < MIN_WORDS:
         errors.append(_issue(
             "thin_content", "content", "warning", 12, "medium",
             f"Contenuto scarso ({word_count} parole). Google penalizza thin content.",
-            "Espandi il contenuto a 300+ parole con informazioni rilevanti.",
+            f"Espandi il contenuto a {MIN_WORDS}+ parole con informazioni rilevanti.",
         ))
-    elif word_count > 3000:
+    elif word_count > MAX_WORDS:
         errors.append(_issue(
             "excessive_content", "content", "notice", 2, "easy",
             f"Contenuto molto lungo ({word_count} parole). Potrebbe ridurre engagement.",

@@ -424,8 +424,20 @@ def analyze_security_pure(html: str, url: str = "") -> list:
     if not html:
         return issues
 
+    # Google browser keys (Maps, Firebase) are public by design: flag them as a reminder
+    # to restrict them, not as a leak.
+    if re.search(r"AIza[0-9A-Za-z\-_]{35}", html):
+        issues.append({
+            "id": "google_key_visible",
+            "category": "security",
+            "severity": "notice",
+            "penalty": 3,
+            "difficulty": "easy",
+            "description": "Chiave Google (AIza…) visibile nel codice. È normale per Maps o Firebase, se è limitata.",
+            "suggested_fix": "In Google Cloud limita la chiave per referrer HTTP (il tuo dominio) e alle sole API usate.",
+        })
+
     patterns = {
-        "Google Maps API": r"AIza[0-9A-Za-z\-_]{35}",
         "Mailchimp API": r"[0-9a-f]{32}-us[0-9]{1,2}",
         "Stripe Secret": r"sk_live_[0-9a-zA-Z]+",
         "AWS Access Key": r"AKIA[0-9A-Z]{16}",
@@ -439,7 +451,7 @@ def analyze_security_pure(html: str, url: str = "") -> list:
                 "severity": "error",
                 "penalty": 50,
                 "difficulty": "easy",
-                "description": f"⚠️ GRAVE: Esposta chiave {name}. Rimuovila immediatamente dal frontend!",
+                "description": f"Chiave segreta {name} esposta nel codice della pagina. Rimuovila subito dal frontend.",
                 "suggested_fix": "Sposta la chiave lato server o limitane l'uso per dominio/referrer, poi ruotala.",
             })
 

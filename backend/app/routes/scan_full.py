@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException
 
 from app.modules.scraper import smart_scrape_url
-from app.modules.seo_detection_unified import detect_seo_issues_unified
+from app.modules.seo_audit import analyze_page
 from app.modules.seo_technical import run_technical_checks, analyze_sitemap
 from app.modules.competitor.lighthouse_client import run_performance_engine
 from app.modules.authority_engine import run_authority_engine
@@ -150,14 +150,12 @@ async def scan_full_stream(
             if scraped.get("error"):
                 yield sse("scan_error", {"message": scraped["error"]})
                 return
-            scraped.pop("html_content", None)
+            html = scraped.pop("html_content", "")
             yield sse("scrape", scraped)
 
-            # 2) ON-PAGE + TECHNICAL
-            onpage_errors = await asyncio.to_thread(detect_seo_issues_unified, scraped)
+            # 2) ON-PAGE + SECURITY + TECHNICAL (same pipeline as every other scan)
+            onpage_errors, technical = await asyncio.to_thread(analyze_page, scraped, html, url)
             yield sse("onpage_errors", onpage_errors)
-
-            technical = await asyncio.to_thread(run_technical_checks, scraped, url)
             yield sse("technical", technical)
 
             if target_keywords:

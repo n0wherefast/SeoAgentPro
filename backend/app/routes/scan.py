@@ -6,8 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.modules.scraper import smart_scrape_url
 from app.modules.seo_rules import compute_seo_score
-from app.modules.seo_detection_unified import detect_seo_issues_unified
-from app.modules.seo_technical import run_technical_checks
+from app.modules.seo_audit import analyze_page
 from app.modules.competitor.lighthouse_client import run_performance_engine
 from app.modules.authority_engine import run_authority_engine
 from app.utils.validators import validate_url
@@ -38,15 +37,12 @@ async def quick_scan(url: str):
             if scraped.get("error"):
                 yield sse("scan_error", {"message": scraped["error"]})
                 return
-            scraped.pop("html_content", None)  # too large for the frontend
+            html = scraped.pop("html_content", "")  # too large for the frontend
             yield sse("scrape", scraped)
 
-            # 2) ON-PAGE
-            onpage_errors = await asyncio.to_thread(detect_seo_issues_unified, scraped)
+            # 2-3) ON-PAGE + SECURITY + TECHNICAL (same pipeline as every other scan)
+            onpage_errors, technical = await asyncio.to_thread(analyze_page, scraped, html, url)
             yield sse("onpage_errors", onpage_errors)
-
-            # 3) TECHNICAL
-            technical = await asyncio.to_thread(run_technical_checks, scraped, url)
             yield sse("technical", technical)
 
             # 4) PERFORMANCE

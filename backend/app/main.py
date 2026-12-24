@@ -112,6 +112,6 @@ async def health():
         "embeddings_available": embeddings_available(),
         "embeddings_provider": active_embedder(),
         "tavily_configured": bool(os.getenv("TAVILY_API_KEY")),
-        "pagespeed_configured": bool(os.getenv("PAGESPEED_API_KEY") or os.getenv("GOOGLE_PSI_KEY")),
+        "pagespeed_configured": llm_info.get("services", {}).get("pagespeed", {}).get("has_key", False),
         "rag_status": rag_status,
     }

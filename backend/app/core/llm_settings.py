@@ -30,6 +30,17 @@ from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
+# ── External services (non-LLM keys) ───────────────────────────────────────
+SERVICES: Dict[str, Dict[str, Any]] = {
+    "pagespeed": {
+        "label": "Google PageSpeed Insights",
+        "description": "Calcola il punteggio performance e i Core Web Vitals in ogni scansione. "
+                       "Senza chiave Google applica una quota condivisa che di solito è già esaurita.",
+        "env_keys": ["PAGESPEED_API_KEY", "GOOGLE_PSI_KEY"],
+        "key_url": "https://developers.google.com/speed/docs/insights/v5/get-started",
+    },
+}
+
 # ── Presets ────────────────────────────────────────────────────────────────
 # kind: which client is used to talk to the provider
 #   anthropic     → langchain-anthropic
@@ -190,12 +201,13 @@ def _load() -> Dict[str, Any]:
             data = json.load(f)
         if isinstance(data, dict):
             data.setdefault("providers", {})
+            data.setdefault("services", {})
             return data
     except FileNotFoundError:
         pass
     except Exception as e:
         logger.error("Impossibile leggere %s: %s", path, e)
-    return {"providers": {}}
+    return {"providers": {}, "services": {}}
 
 
 def _save(data: Dict[str, Any]) -> None:
@@ -319,6 +331,40 @@ def fingerprint(provider: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
+def _require_service(service: str) -> str:
+    service = (service or "").lower().strip()
+    if service not in SERVICES:
+        raise ValueError(f"Servizio non supportato: '{service}'. Disponibili: {', '.join(SERVICES)}")
+    return service
+
+
+def get_service_key(service: str) -> Tuple[str, Optional[str]]:
+    """Return (key, source) for an external service; source is 'settings', 'env' or None."""
+    service = _require_service(service)
+    with _lock:
+        stored = (_load()["services"].get(service) or {}).get("api_key")
+    if stored:
+        return stored, "settings"
+    for name in SERVICES[service]["env_keys"]:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value, "env"
+    return "", None
+
+
+def save_service_key(service: str, api_key: Optional[str] = None, clear_api_key: bool = False) -> None:
+    service = _require_service(service)
+    with _lock:
+        data = _load()
+        entry = dict(data["services"].get(service) or {})
+        if clear_api_key:
+            entry.pop("api_key", None)
+        elif api_key:
+            entry["api_key"] = _clean_key(api_key)
+        data["services"][service] = entry
+        _save(data)
+
+
 def mask_key(key: str) -> str:
     return "••••" + key[-4:] if len(key) >= 12 else "••••"
 
@@ -331,6 +377,8 @@ def sanitize_message(message: str, provider: Optional[str] = None) -> str:
         keys.append(get_api_key(provider)[0])
     for name in PROVIDERS:
         keys.append(get_api_key(name)[0])
+    for name in SERVICES:
+        keys.append(get_service_key(name)[0])
     for key in {k for k in keys if k and len(k) >= 8}:
         text = text.replace(key, "***")
     return text[:400]
@@ -408,8 +456,20 @@ def public_view() -> Dict[str, Any]:
             "supports_model_listing": spec["kind"] in ("openai", "openai_compat"),
             "configured": is_configured(pid),
         }
+    services = {}
+    for sid, spec in SERVICES.items():
+        key, source = get_service_key(sid)
+        services[sid] = {
+            "label": spec["label"],
+            "description": spec["description"],
+            "has_key": bool(key),
+            "key_hint": mask_key(key) if key else None,
+            "key_source": source,
+            "key_url": spec["key_url"],
+        }
     return {
         "current_provider": active_provider,
         "current_model": active_model,
         "providers": providers,
+        "services": services,
     }

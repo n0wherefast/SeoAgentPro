@@ -6,6 +6,8 @@ POST /api/llm/config                      choose the active provider/model
 PUT  /api/llm/providers/{id}              save API key / base URL / model of one provider
 POST /api/llm/providers/{id}/test         send a tiny request to verify the key and model
 POST /api/llm/providers/{id}/models       list the models exposed by the provider's API
+PUT  /api/llm/services/{id}               save / remove the key of an external service (PageSpeed)
+POST /api/llm/services/{id}/test          verify a service key with one real request
 
 Every endpoint that changes settings or spends tokens requires the X-API-Key header
 when ADMIN_API_KEY is set (see app.core.security).
@@ -47,6 +49,11 @@ class ProviderUpdate(BaseModel):
     clear_api_key: bool = False
     base_url: Optional[str] = Field(default=None, max_length=500)
     model: Optional[str] = Field(default=None, max_length=200)
+
+
+class ServiceUpdate(BaseModel):
+    api_key: Optional[str] = Field(default=None, max_length=600)
+    clear_api_key: bool = False
 
 
 class ModelRequest(BaseModel):
@@ -198,3 +205,39 @@ async def list_provider_models(provider_id: str):
     except ValueError:
         raise HTTPException(status_code=502, detail="Risposta del provider non valida.")
     return {"models": models}
+
+
+def _service_or_404(service_id: str) -> str:
+    service_id = service_id.lower().strip()
+    if service_id not in llm_settings.SERVICES:
+        raise HTTPException(status_code=404, detail=f"Servizio sconosciuto: {service_id}")
+    return service_id
+
+
+@router.put("/services/{service_id}", dependencies=[Depends(require_admin_key)])
+async def save_service_settings(service_id: str, req: ServiceUpdate):
+    service_id = _service_or_404(service_id)
+    try:
+        llm_settings.save_service_key(service_id, api_key=req.api_key, clear_api_key=req.clear_api_key)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"status": "saved", "service": _view()["services"][service_id]}
+
+
+@router.post("/services/{service_id}/test", dependencies=[Depends(require_admin_key)])
+async def test_service(service_id: str):
+    """Run one real PageSpeed analysis of a tiny page (takes 5-30 s, uses 1 query of the quota)."""
+    service_id = _service_or_404(service_id)
+    from app.modules.competitor.lighthouse_client import fetch_pagespeed_score
+
+    if not llm_settings.get_service_key(service_id)[0]:
+        return {"ok": False, "error": "Nessuna chiave salvata: inseriscila e premi Salva."}
+    started = time.monotonic()
+    result = await asyncio.to_thread(fetch_pagespeed_score, "https://example.com")
+    if "error" in result:
+        return {"ok": False, "error": result["error"]}
+    return {
+        "ok": True,
+        "latency_ms": int((time.monotonic() - started) * 1000),
+        "reply": f"Punteggio performance di example.com: {result.get('performance_score')}",
+    }

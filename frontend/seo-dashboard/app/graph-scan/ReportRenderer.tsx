@@ -1,4 +1,20 @@
-import React from 'react'
+import React from "react";
+import type { IconType } from "react-icons";
+import {
+  FiAlertTriangle, FiBarChart2, FiFileText, FiHash, FiMap, FiShield, FiTrendingUp, FiUsers,
+} from "react-icons/fi";
+import { Alert, cn, toneSoft } from "../components/ui";
+import { CATEGORY_LABELS } from "./IssuesTab";
+
+/** Rank badge: the first three priorities get danger / warning / info. */
+function PriorityNum({ idx }: { idx: number }) {
+  const tone = idx === 0 ? "danger" : idx === 1 ? "warning" : idx === 2 ? "info" : "neutral";
+  return (
+    <span className={cn("inline-flex h-6 min-w-6 items-center justify-center rounded-md border px-1 text-xs font-medium tabular-nums", toneSoft[tone])}>
+      {idx + 1}
+    </span>
+  );
+}
 
 
 export function ReportRenderer ({ report, url, issues, fixes }: { report: string; url: string; issues?: any[]; fixes?: any[] }) {
@@ -17,23 +33,23 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
     
         // Try to infer stack from the raw report header lines
         const stackLine = rawLines.find((l) => /stack utilizzato|tech stack|stack:/i.test(l));
-        const stackName = stackLine ? stackLine.replace(/.*?:\s*/i, "").trim() : "Code Snippet";
+        const stackName = stackLine ? stackLine.replace(/.*?:\s*/i, "").trim() : "";
     
         const sections = cleanedReport.split(/^(?=#{1,3}\s)/m).filter((s) => s.trim());
         const normalizedIssues = Array.isArray(issues) ? issues : [];
         const normalizedFixes = Array.isArray(fixes) ? fixes : [];
     
-        const getIconForTitle = (title: string) => {
+        const getIconForTitle = (title: string): IconType => {
           const lower = title.toLowerCase();
-          if (lower.includes("summary") || lower.includes("executive")) return "📝";
-          if (lower.includes("tecnica") || lower.includes("sicurezza") || lower.includes("technical") || lower.includes("security")) return "🔐";
-          if (lower.includes("metriche") || lower.includes("stato attuale") || lower.includes("pagina") || lower.includes("page") || lower.includes("metrics")) return "📊";
-          if (lower.includes("problemi") || lower.includes("issues") || lower.includes("rilevat")) return "⚠️";
-          if (lower.includes("action plan") || lower.includes("piano") || lower.includes("roadmap")) return "🗺️";
-          if (lower.includes("competitor")) return "⚔️";
-          if (lower.includes("contenuto") || lower.includes("content")) return "📄";
-          if (lower.includes("ottimizzazione") || lower.includes("optimization")) return "🚀";
-          return "🔹";
+          if (lower.includes("summary") || lower.includes("executive")) return FiFileText;
+          if (lower.includes("tecnica") || lower.includes("sicurezza") || lower.includes("technical") || lower.includes("security")) return FiShield;
+          if (lower.includes("metriche") || lower.includes("stato attuale") || lower.includes("pagina") || lower.includes("page") || lower.includes("metrics")) return FiBarChart2;
+          if (lower.includes("problemi") || lower.includes("issues") || lower.includes("rilevat")) return FiAlertTriangle;
+          if (lower.includes("action plan") || lower.includes("piano") || lower.includes("roadmap")) return FiMap;
+          if (lower.includes("competitor")) return FiUsers;
+          if (lower.includes("contenuto") || lower.includes("content")) return FiFileText;
+          if (lower.includes("ottimizzazione") || lower.includes("optimization")) return FiTrendingUp;
+          return FiHash;
         };
     
         // Check section type for special rendering
@@ -71,19 +87,19 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
     
             if (kvPairs.length) {
               elements.push(
-                <div key="exec-table" className="overflow-x-auto mt-2 mb-4">
-                  <table className="w-full text-sm border border-slate-700">
-                    <thead className="bg-slate-900/50">
+                <div key="exec-table" className="overflow-x-auto rounded-lg border border-line mt-2 mb-4">
+                  <table className="w-full text-sm">
+                    <thead className="bg-raised/60 text-xs text-ink-muted">
                       <tr>
-                        <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600 w-1/3">Metrica</th>
-                        <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">Valore</th>
+                        <th className="px-3 py-2 text-left font-medium w-1/3">Metrica</th>
+                        <th className="px-3 py-2 text-left font-medium">Valore</th>
                       </tr>
                     </thead>
                     <tbody>
                       {kvPairs.map((kv, idx) => (
-                        <tr key={idx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
-                          <td className="p-3 text-slate-100 font-medium">{kv.label}</td>
-                          <td className="p-3 text-slate-300">{kv.value}</td>
+                        <tr key={idx} className="border-t border-line">
+                          <td className="p-3 font-medium text-ink">{kv.label}</td>
+                          <td className="p-3 text-ink-muted">{kv.value}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -93,7 +109,7 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
             }
             if (descLines.length) {
               elements.push(
-                <p key="exec-desc" className="text-slate-300 leading-relaxed mt-4">
+                <p key="exec-desc" className="mt-4 text-sm leading-relaxed text-ink-muted">
                   {descLines.join(" ")}
                 </p>
               );
@@ -117,23 +133,23 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
     
             if (items.length) {
               elements.push(
-                <div key="tech-table" className="overflow-x-auto mt-2 mb-4">
-                  <table className="w-full text-sm border border-slate-700">
-                    <thead className="bg-slate-900/50">
+                <div key="tech-table" className="overflow-x-auto rounded-lg border border-line mt-2 mb-4">
+                  <table className="w-full text-sm">
+                    <thead className="bg-raised/60 text-xs text-ink-muted">
                       <tr>
-                        <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600 w-1/3">Controllo</th>
-                        <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">Stato</th>
+                        <th className="px-3 py-2 text-left font-medium w-1/3">Controllo</th>
+                        <th className="px-3 py-2 text-left font-medium">Stato</th>
                       </tr>
                     </thead>
                     <tbody>
                       {items.map((item, idx) => (
-                        <tr key={idx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
-                          <td className="p-3 text-slate-100 font-medium">{item.check}</td>
-                          <td className="p-3 text-slate-300">
+                        <tr key={idx} className="border-t border-line">
+                          <td className="p-3 font-medium text-ink">{item.check}</td>
+                          <td className="p-3 text-ink-muted">
                             {item.status.includes("✅") || item.status.toLowerCase().includes("sì") || item.status.toLowerCase().includes("yes") ? (
-                              <span className="text-green-400">{item.status}</span>
+                              <span className="text-emerald-400">{item.status}</span>
                             ) : item.status.includes("❌") || item.status.toLowerCase().includes("no") ? (
-                              <span className="text-red-400">{item.status}</span>
+                              <span className="text-rose-400">{item.status}</span>
                             ) : (
                               item.status
                             )}
@@ -165,28 +181,21 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
     
             if (problems.length) {
               elements.push(
-                <div key="problems-table" className="overflow-x-auto mt-2 mb-4">
-                  <table className="w-full text-sm border border-slate-700">
-                    <thead className="bg-slate-900/50">
+                <div key="problems-table" className="overflow-x-auto rounded-lg border border-line mt-2 mb-4">
+                  <table className="w-full text-sm">
+                    <thead className="bg-raised/60 text-xs text-ink-muted">
                       <tr>
-                        <th className="p-3 text-center font-semibold text-slate-300 border-b border-slate-600 w-16">Priorità</th>
-                        <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">Problema Rilevato</th>
+                        <th className="px-3 py-2 text-center font-medium w-16">Priorità</th>
+                        <th className="px-3 py-2 text-left font-medium">Problema rilevato</th>
                       </tr>
                     </thead>
                     <tbody>
                       {problems.map((item, idx) => (
-                        <tr key={idx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
-                          <td className="p-3 text-center">
-                            <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full text-sm font-bold ${
-                              idx === 0 ? "bg-red-500/20 text-red-400" :
-                              idx === 1 ? "bg-orange-500/20 text-orange-400" :
-                              idx === 2 ? "bg-yellow-500/20 text-yellow-400" :
-                              "bg-slate-600/30 text-slate-400"
-                            }`}>
-                              {idx + 1}
-                            </span>
+                        <tr key={idx} className="border-t border-line">
+                          <td className="px-3 py-2.5 text-center">
+                            <PriorityNum idx={idx} />
                           </td>
-                          <td className="p-3 text-slate-300 leading-relaxed">{item.problema}</td>
+                          <td className="p-3 leading-relaxed text-ink-muted">{item.problema}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -219,36 +228,29 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
               const azione = fixMatch ? fixMatch[1].trim() : trimmed.replace(/^\d+\.\s+\*\*[^*]+\*\*:?\s*/, "").split("-")[0].trim();
               
               if (problema) {
-                roadmapItems.push({ problema, azione: azione || "Vedi AI Fixes per dettagli" });
+                roadmapItems.push({ problema, azione: azione || "Vedi la scheda Fix AI" });
               }
             });
     
             if (roadmapItems.length) {
               elements.push(
-                <div key="roadmap-table" className="overflow-x-auto mt-2 mb-6">
-                  <table className="w-full text-sm border border-slate-700">
-                    <thead className="bg-slate-900/50">
+                <div key="roadmap-table" className="overflow-x-auto rounded-lg border border-line mt-2 mb-6">
+                  <table className="w-full text-sm">
+                    <thead className="bg-raised/60 text-xs text-ink-muted">
                       <tr>
-                        <th className="p-3 text-center font-semibold text-slate-300 border-b border-slate-600 w-16">Priorità</th>
-                        <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600 w-1/3">Problema</th>
-                        <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">Azione Consigliata</th>
+                        <th className="px-3 py-2 text-center font-medium w-16">Priorità</th>
+                        <th className="px-3 py-2 text-left font-medium w-1/3">Problema</th>
+                        <th className="px-3 py-2 text-left font-medium">Azione consigliata</th>
                       </tr>
                     </thead>
                     <tbody>
                       {roadmapItems.map((item, idx) => (
-                        <tr key={idx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
-                          <td className="p-3 text-center">
-                            <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full text-sm font-bold ${
-                              idx === 0 ? "bg-red-500/20 text-red-400" :
-                              idx === 1 ? "bg-orange-500/20 text-orange-400" :
-                              idx === 2 ? "bg-yellow-500/20 text-yellow-400" :
-                              "bg-slate-600/30 text-slate-400"
-                            }`}>
-                              {idx + 1}
-                            </span>
+                        <tr key={idx} className="border-t border-line">
+                          <td className="px-3 py-2.5 text-center">
+                            <PriorityNum idx={idx} />
                           </td>
-                          <td className="p-3 text-slate-100 font-medium">{item.problema}</td>
-                          <td className="p-3 text-slate-300 leading-relaxed">{item.azione}</td>
+                          <td className="p-3 font-medium text-ink">{item.problema}</td>
+                          <td className="p-3 leading-relaxed text-ink-muted">{item.azione}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -275,17 +277,17 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
               }
               if (suppressCode) {
                 elements.push(
-                  <p key={`code-note-${i}`} className="text-slate-300 leading-relaxed mb-3 italic">
-                    Codice disponibile nella sezione AI Fixes.
+                  <p key={`code-note-${i}`} className="mb-3 text-sm italic text-ink-subtle">
+                    Codice disponibile nella scheda Fix AI.
                   </p>
                 );
               } else {
                 elements.push(
-                  <div key={`code-${i}`} className="bg-slate-950 border border-slate-700 rounded-xl overflow-hidden my-4">
-                    <div className="bg-slate-900/60 px-4 py-2 border-b border-slate-700 flex items-center justify-between">
-                      <span className="text-xs uppercase tracking-wide text-slate-400">Code Snippet {stack ? `(${stack})` : ""}</span>
+                  <div key={`code-${i}`} className="my-4 overflow-hidden rounded-lg border border-line bg-canvas">
+                    <div className="flex items-center justify-between border-b border-line px-4 py-2">
+                      <span className="text-[11px] uppercase tracking-wider text-ink-subtle">Codice {stack ? `(${stack})` : ""}</span>
                     </div>
-                    <pre className="p-4 overflow-x-auto text-xs text-green-300 font-mono whitespace-pre">
+                    <pre className="overflow-x-auto whitespace-pre p-4 font-mono text-xs leading-relaxed text-ink">
                       {codeLines.join("\n")}
                     </pre>
                   </div>
@@ -308,12 +310,12 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
               const bodyRows = tableLines.slice(2).map((rowLine) => rowLine.split("|").slice(1, -1).map((c) => c.trim()));
     
               elements.push(
-                <div key={`table-${i}`} className="overflow-x-auto mt-4 mb-6">
-                  <table className="w-full text-sm border border-slate-700">
-                    <thead className="bg-slate-900/50">
+                <div key={`table-${i}`} className="overflow-x-auto rounded-lg border border-line mt-4 mb-6">
+                  <table className="w-full text-sm">
+                    <thead className="bg-raised/60 text-xs text-ink-muted">
                       <tr>
                         {headers.map((header, hIdx) => (
-                          <th key={hIdx} className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">
+                          <th key={hIdx} className="px-3 py-2 text-left font-medium">
                             {header}
                           </th>
                         ))}
@@ -321,9 +323,9 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
                     </thead>
                     <tbody>
                       {bodyRows.map((row, rIdx) => (
-                        <tr key={rIdx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
+                        <tr key={rIdx} className="border-t border-line">
                           {row.map((cell, cIdx) => (
-                            <td key={cIdx} className="p-3 text-slate-400">
+                            <td key={cIdx} className="p-3 text-ink-muted">
                               {cell}
                             </td>
                           ))}
@@ -346,7 +348,7 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
               }
               i = j - 1;
               elements.push(
-                <ul key={`list-${i}`} className="list-disc list-outside ml-5 text-slate-300 leading-relaxed space-y-2 mb-4">
+                <ul key={`list-${i}`} className="mb-4 ml-5 list-outside list-disc space-y-1.5 text-sm leading-relaxed text-ink-muted marker:text-ink-subtle">
                   {items.map((item, idx) => (
                     <li key={idx}>{item}</li>
                   ))}
@@ -367,19 +369,19 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
               const isCompetitor = title ? /competitor/i.test(title) : false;
               if (isCompetitor) {
                 elements.push(
-                  <div key={`comptable-${i}`} className="overflow-x-auto mt-4 mb-6">
-                    <table className="w-full text-sm border border-slate-700">
-                      <thead className="bg-slate-900/50">
+                  <div key={`comptable-${i}`} className="overflow-x-auto rounded-lg border border-line mt-4 mb-6">
+                    <table className="w-full text-sm">
+                      <thead className="bg-raised/60 text-xs text-ink-muted">
                         <tr>
-                          <th className="p-3 text-center font-semibold text-slate-300 border-b border-slate-600 w-12">#</th>
-                          <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">Competitor</th>
+                          <th className="px-3 py-2 text-center font-medium w-12">#</th>
+                          <th className="px-3 py-2 text-left font-medium">Competitor</th>
                         </tr>
                       </thead>
                       <tbody>
                         {items.map((item, idx) => (
-                          <tr key={idx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
-                            <td className="p-3 text-center text-slate-400">{idx + 1}</td>
-                            <td className="p-3 text-slate-300 leading-relaxed">{item}</td>
+                          <tr key={idx} className="border-t border-line">
+                            <td className="p-3 text-center tabular-nums text-ink-subtle">{idx + 1}</td>
+                            <td className="p-3 leading-relaxed text-ink-muted">{item}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -388,7 +390,7 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
                 );
               } else {
                 elements.push(
-                  <ol key={`olist-${i}`} className="list-decimal list-outside ml-5 text-slate-300 leading-relaxed space-y-2 mb-4">
+                  <ol key={`olist-${i}`} className="mb-4 ml-5 list-outside list-decimal space-y-1.5 text-sm leading-relaxed text-ink-muted marker:text-ink-subtle">
                     {items.map((item, idx) => (
                       <li key={idx}>{item}</li>
                     ))}
@@ -400,7 +402,7 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
     
             // Paragraphs
             elements.push(
-              <p key={`p-${i}`} className="text-slate-300 leading-relaxed mb-4">
+              <p key={`p-${i}`} className="mb-4 text-sm leading-relaxed text-ink-muted">
                 {line}
               </p>
             );
@@ -411,30 +413,23 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
     
 
         const renderProblemsFromIssues = (items: any[]): React.ReactNode[] => [
-          <div key="problems-issues-table" className="overflow-x-auto mt-2 mb-4">
-            <table className="w-full text-sm border border-slate-700">
-              <thead className="bg-slate-900/50">
+          <div key="problems-issues-table" className="overflow-x-auto rounded-lg border border-line mt-2 mb-4">
+            <table className="w-full text-sm">
+              <thead className="bg-raised/60 text-xs text-ink-muted">
                 <tr>
-                  <th className="p-3 text-center font-semibold text-slate-300 border-b border-slate-600 w-16">Priorità</th>
-                  <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">Problema</th>
-                  <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600 w-36">Categoria</th>
+                  <th className="px-3 py-2 text-center font-medium w-16">Priorità</th>
+                  <th className="px-3 py-2 text-left font-medium">Problema</th>
+                  <th className="px-3 py-2 text-left font-medium w-36">Categoria</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((issue, idx) => (
-                  <tr key={idx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
-                    <td className="p-3 text-center">
-                      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full text-sm font-bold ${
-                        idx === 0 ? "bg-red-500/20 text-red-400" :
-                        idx === 1 ? "bg-orange-500/20 text-orange-400" :
-                        idx === 2 ? "bg-yellow-500/20 text-yellow-400" :
-                        "bg-slate-600/30 text-slate-400"
-                      }`}>
-                        {idx + 1}
-                      </span>
+                  <tr key={idx} className="border-t border-line">
+                    <td className="px-3 py-2.5 text-center">
+                      <PriorityNum idx={idx} />
                     </td>
-                    <td className="p-3 text-slate-300 leading-relaxed">{issue?.description || issue?.problem || issue?.message || "Problema rilevato"}</td>
-                    <td className="p-3 text-slate-400">{issue?.category || "-"}</td>
+                    <td className="p-3 leading-relaxed text-ink-muted">{issue?.description || issue?.problem || issue?.message || "Problema rilevato"}</td>
+                    <td className="p-3 text-ink-muted">{CATEGORY_LABELS[issue?.category] ?? issue?.category ?? "–"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -443,30 +438,23 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
         ];
 
         const renderRoadmapFromFixes = (items: any[]): React.ReactNode[] => [
-          <div key="roadmap-fixes-table" className="overflow-x-auto mt-2 mb-6">
-            <table className="w-full text-sm border border-slate-700">
-              <thead className="bg-slate-900/50">
+          <div key="roadmap-fixes-table" className="overflow-x-auto rounded-lg border border-line mt-2 mb-6">
+            <table className="w-full text-sm">
+              <thead className="bg-raised/60 text-xs text-ink-muted">
                 <tr>
-                  <th className="p-3 text-center font-semibold text-slate-300 border-b border-slate-600 w-16">Priorità</th>
-                  <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600 w-1/3">Problema</th>
-                  <th className="p-3 text-left font-semibold text-slate-300 border-b border-slate-600">Azione Consigliata</th>
+                  <th className="px-3 py-2 text-center font-medium w-16">Priorità</th>
+                  <th className="px-3 py-2 text-left font-medium w-1/3">Problema</th>
+                  <th className="px-3 py-2 text-left font-medium">Azione consigliata</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((fix, idx) => (
-                  <tr key={idx} className="border-b border-slate-800 last:border-b-0 hover:bg-slate-800/30">
-                    <td className="p-3 text-center">
-                      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full text-sm font-bold ${
-                        idx === 0 ? "bg-red-500/20 text-red-400" :
-                        idx === 1 ? "bg-orange-500/20 text-orange-400" :
-                        idx === 2 ? "bg-yellow-500/20 text-yellow-400" :
-                        "bg-slate-600/30 text-slate-400"
-                      }`}>
-                        {idx + 1}
-                      </span>
+                  <tr key={idx} className="border-t border-line">
+                    <td className="px-3 py-2.5 text-center">
+                      <PriorityNum idx={idx} />
                     </td>
-                    <td className="p-3 text-slate-100 font-medium">{fix?.issue_id || fix?.issue || "Problema"}</td>
-                    <td className="p-3 text-slate-300 leading-relaxed">{fix?.explanation || fix?.summary || "Vedi AI Fixes per dettagli"}</td>
+                    <td className="p-3 font-medium text-ink">{fix?.issue_id || fix?.issue || "Problema"}</td>
+                    <td className="p-3 leading-relaxed text-ink-muted">{fix?.explanation || fix?.summary || "Vedi la scheda Fix AI"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -496,41 +484,40 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
         const renderedRoadmap = renderedSections.some((s) => s.sectionType === "roadmap" && s.shown);
 
         return (
-          <div className="bg-slate-800/50 border border-slate-700 rounded-2xl p-6 sm:p-8 shadow-2xl">
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-100 mb-1">SEO Audit Report</h1>
-            <a href={url} target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:text-cyan-300 break-all mb-4 block">
-              {url}
-            </a>
-            <p className="text-sm text-slate-400 mb-6 pb-6 border-b border-slate-700">Data: {new Date().toLocaleDateString()}</p>
+          <article className="rounded-xl border border-line bg-surface p-6 sm:p-8">
+            <header className="mb-6 border-b border-line pb-5">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-accent">Report audit SEO</p>
+              <a href={url} target="_blank" rel="noopener noreferrer" className="mt-1 block break-all text-lg font-semibold text-ink hover:text-accent">
+                {url}
+              </a>
+              <p className="mt-1 text-xs text-ink-subtle">{new Date().toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" })}</p>
+            </header>
             {!hasReport && (
-              <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 mb-6 text-sm text-amber-200">
-                Il report testuale non è disponibile. Mostro i dati strutturati di problemi e roadmap.
-              </div>
+              <Alert tone="warning" className="mb-6">
+                Il report testuale non è disponibile: mostro i dati strutturati di problemi e roadmap.
+              </Alert>
             )}
     
             {renderedSections.map(({ idx, title, displayTitle, isRoadmap, contentElements }) => {
+              const Icon = getIconForTitle(title);
               return (
-                <div key={idx} className="mb-8">
-                  <h2 className="text-xl font-bold text-cyan-400 mb-3 flex items-center gap-3">
-                    <span className="text-2xl">{getIconForTitle(title)}</span>
+                <section key={idx} className="mb-8 last:mb-0">
+                  <h2 className="mb-3 flex items-center gap-2.5 text-base font-semibold text-ink">
+                    <Icon className="h-4 w-4 text-ink-subtle" />
                     {displayTitle}
                   </h2>
-                  {isRoadmap && (
-                    <p className="text-sm text-amber-200 mb-3">Roadmap sintetica di priorità (il codice è disponibile nella sezione AI Fixes).</p>
-                  )}
-                  <div className="prose prose-invert prose-sm max-w-none">
-                    {contentElements}
-                  </div>
-                  {idx < sections.length - 1 && <hr className="border-slate-700 my-8" />}
-                </div>
+                  {isRoadmap && <p className="mb-3 text-xs text-ink-muted">Roadmap sintetica per priorità: il codice è nella scheda Fix AI.</p>}
+                  <div>{contentElements}</div>
+                  {idx < sections.length - 1 && <hr className="my-8 border-line" />}
+                </section>
               );
             })}
 
             {!renderedProblems && normalizedIssues.length > 0 && (
               <div className="mb-8">
-                <h2 className="text-xl font-bold text-cyan-400 mb-3 flex items-center gap-3">
-                  <span className="text-2xl">⚠️</span>
-                  Problemi Rilevati
+                <h2 className="mb-3 flex items-center gap-2.5 text-base font-semibold text-ink">
+                  <FiAlertTriangle className="h-4 w-4 text-ink-subtle" />
+                  Problemi rilevati
                 </h2>
                 {renderProblemsFromIssues(normalizedIssues)}
               </div>
@@ -538,15 +525,15 @@ export function ReportRenderer ({ report, url, issues, fixes }: { report: string
 
             {!renderedRoadmap && normalizedFixes.length > 0 && (
               <div className="mb-8">
-                <h2 className="text-xl font-bold text-cyan-400 mb-3 flex items-center gap-3">
-                  <span className="text-2xl">🗺️</span>
+                <h2 className="mb-3 flex items-center gap-2.5 text-base font-semibold text-ink">
+                  <FiMap className="h-4 w-4 text-ink-subtle" />
                   Roadmap
                 </h2>
-                <p className="text-sm text-amber-200 mb-3">Roadmap sintetica di priorità (il codice è disponibile nella sezione AI Fixes).</p>
+                <p className="mb-3 text-xs text-ink-muted">Roadmap sintetica per priorità: il codice è nella scheda Fix AI.</p>
                 {renderRoadmapFromFixes(normalizedFixes)}
               </div>
             )}
-          </div>
+          </article>
         );
       };
 export default ReportRenderer

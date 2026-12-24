@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FiCheck, FiChevronDown, FiCpu, FiSettings } from "react-icons/fi";
 import { getLLMConfig, setLLMConfig, type LLMConfig } from "@/lib/api";
+import { Badge, cn, Dot } from "./ui";
 
 export function LLMSelector() {
   const [config, setConfig] = useState<LLMConfig | null>(null);
@@ -11,16 +13,22 @@ export function LLMSelector() {
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click / Escape
   useEffect(() => {
     function handleClick(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
     document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
   }, []);
 
-  // Fetch config on mount
   useEffect(() => {
     getLLMConfig()
       .then(setConfig)
@@ -32,9 +40,7 @@ export function LLMSelector() {
     setError(null);
     try {
       await setLLMConfig(provider, model);
-      // Refetch full config to update UI
-      const updated = await getLLMConfig();
-      setConfig(updated);
+      setConfig(await getLLMConfig());
       setOpen(false);
     } catch (e: any) {
       setError(e?.message || "Errore nel cambio provider");
@@ -45,130 +51,96 @@ export function LLMSelector() {
 
   if (!config) {
     return (
-      <div className="flex items-center gap-2 text-xs text-slate-500">
-        <span className="animate-pulse">●</span> LLM…
+      <div className="flex items-center gap-2 text-xs text-ink-subtle">
+        <FiCpu className="h-3.5 w-3.5 animate-pulse" /> Modello AI…
       </div>
     );
   }
 
   const active = config.current_provider;
   const activeModel = config.current_model;
+  const activeInfo = config.providers[active];
 
   return (
     <div className="relative" ref={ref}>
-      {/* Trigger button */}
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700 hover:border-emerald-500/50 hover:bg-slate-800 transition-all text-sm cursor-pointer"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-xs transition-colors hover:border-line-strong hover:bg-raised"
       >
-        <span>{config.providers[active]?.icon || "⚙️"}</span>
-        <span className="text-slate-200 font-medium">
-          {config.providers[active]?.label || active}
-        </span>
-        <span className="text-slate-500 text-xs hidden sm:inline">
-          / {activeModel}
-        </span>
-        <svg
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-        </svg>
+        <Dot tone={activeInfo?.configured ? "success" : "warning"} />
+        <span className="font-medium text-ink">{activeInfo?.label || active}</span>
+        <span className="hidden max-w-40 truncate font-mono text-ink-subtle sm:inline">{activeModel}</span>
+        <FiChevronDown className={cn("h-3.5 w-3.5 text-ink-subtle transition-transform", open && "rotate-180")} />
       </button>
 
-      {/* Dropdown */}
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-xl bg-slate-900 border border-slate-700 shadow-2xl shadow-black/40 z-50">
-          <div className="p-3 border-b border-slate-800">
-            <h3 className="text-sm font-semibold text-slate-200">
-              🧠 Selettore LLM Provider
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Scegli il provider e modello AI da utilizzare
-            </p>
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-50 mt-2 max-h-[70vh] w-80 overflow-y-auto rounded-xl border border-line-strong bg-surface shadow-2xl shadow-black/50"
+        >
+          <div className="border-b border-line px-4 py-3">
+            <p className="text-sm font-medium text-ink">Modello AI</p>
+            <p className="mt-0.5 text-xs text-ink-muted">Provider e modello usati da report, fix e chat.</p>
           </div>
 
-          {error && (
-            <div className="mx-3 mt-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-400">
-              {error}
-            </div>
-          )}
+          {error && <p className="mx-3 mt-3 rounded-md border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</p>}
 
           <div className="p-2">
-            {Object.entries(config.providers).map(([providerName, info]) => (
-              <div key={providerName} className="mb-1">
-                {/* Provider header */}
-                <div className="flex items-center gap-2 px-3 py-2">
-                  <span className="text-base">{info.icon || "⚙️"}</span>
-                  <span className="text-sm font-medium text-slate-200">
-                    {info.label || providerName}
-                  </span>
-                  {!info.configured && (
-                    <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/20">
-                      API key mancante
+            {Object.entries(config.providers).map(([providerName, info]) => {
+              const models = info.models.length ? info.models : info.model ? [info.model] : [];
+              return (
+                <div key={providerName} className="mb-1">
+                  <div className="flex items-center gap-2 px-2 py-2">
+                    <span className="text-sm font-medium text-ink">{info.label || providerName}</span>
+                    <span className="ml-auto">
+                      {info.configured ? <Badge tone="success">Pronto</Badge> : <Badge tone="warning">Da configurare</Badge>}
                     </span>
-                  )}
-                  {info.configured && (
-                    <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
-                      Configurato
-                    </span>
-                  )}
+                  </div>
+                  <div className="space-y-0.5 pl-2">
+                    {models.map((model) => {
+                      const isActive = providerName === active && model === activeModel;
+                      return (
+                        <button
+                          key={model}
+                          type="button"
+                          role="menuitem"
+                          disabled={loading || !info.configured}
+                          onClick={() => handleSelect(providerName, model)}
+                          className={cn(
+                            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                            isActive
+                              ? "bg-emerald-500/10 text-emerald-300"
+                              : info.configured
+                                ? "text-ink-muted hover:bg-raised hover:text-ink"
+                                : "cursor-not-allowed text-ink-subtle/60"
+                          )}
+                        >
+                          <span className="truncate font-mono">{model}</span>
+                          {model === info.default_model && <span className="text-[10px] text-ink-subtle">predefinito</span>}
+                          {isActive && <FiCheck className="ml-auto h-3.5 w-3.5" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-
-                {/* Model list */}
-                <div className="ml-8 space-y-0.5">
-                  {(info.models.length ? info.models : info.model ? [info.model] : []).map((model) => {
-                    const isActive =
-                      providerName === active && model === activeModel;
-                    return (
-                      <button
-                        key={model}
-                        disabled={loading || !info.configured}
-                        onClick={() => handleSelect(providerName, model)}
-                        className={`w-full text-left px-3 py-1.5 rounded-lg text-xs transition-all ${
-                          isActive
-                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                            : info.configured
-                            ? "text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-pointer"
-                            : "text-slate-600 cursor-not-allowed"
-                        }`}
-                      >
-                        <span className="font-mono">{model}</span>
-                        {model === info.default_model && (
-                          <span className="ml-2 text-[10px] text-slate-500">
-                            default
-                          </span>
-                        )}
-                        {isActive && (
-                          <span className="ml-2 text-emerald-400">✓</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
-          <div className="p-2 border-t border-slate-800">
+          <div className="border-t border-line p-2">
             <Link
               href="/settings"
               onClick={() => setOpen(false)}
-              className="block px-3 py-2 rounded-lg text-xs text-sky-400 hover:bg-slate-800"
+              className="flex items-center gap-2 rounded-md px-2 py-2 text-xs text-ink-muted transition-colors hover:bg-raised hover:text-ink"
             >
-              ⚙️ Gestisci provider e API key
+              <FiSettings className="h-3.5 w-3.5" /> Gestisci provider e API key
             </Link>
           </div>
 
-          {loading && (
-            <div className="p-3 border-t border-slate-800 text-center">
-              <span className="text-xs text-slate-400 animate-pulse">
-                Switching provider…
-              </span>
-            </div>
-          )}
+          {loading && <p className="border-t border-line px-4 py-2 text-center text-xs text-ink-subtle">Cambio modello…</p>}
         </div>
       )}
     </div>

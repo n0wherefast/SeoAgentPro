@@ -1,49 +1,38 @@
-import React from "react";
+import { FiCode } from "react-icons/fi";
+import { Badge, Card, EmptyState } from "../components/ui";
 
 export function FixesTab({ data }: { data: any }) {
-  if (!data) {
-    return (
-      <div className="bg-yellow-900/30 border border-yellow-500 rounded-lg p-4">
-        <p className="text-yellow-300">⚠️ FixesTab: data è null/undefined</p>
-      </div>
-    );
-  }
-  
-  const fixesArray = Array.isArray(data.fixes) ? data.fixes : [];
-  
+  const fixes: any[] = Array.isArray(data?.fixes) ? data.fixes : [];
+
   return (
-    <div className="space-y-4">
-      <h2 className="text-2xl font-bold text-cyan-400">🤖 AI-Generated Fixes: {fixesArray.length}</h2>
-                {fixesArray.length > 0 ? (
-                  <div className="space-y-4">
-                    {fixesArray.map((fix: any, idx: number) => (
-                      <div
-                        key={idx}
-                        className="bg-slate-800/50 border border-slate-700 rounded-xl overflow-hidden shadow-xl hover:border-slate-600 transition"
-                      >
-                        <div className="bg-gradient-to-r from-cyan-500/10 to-blue-500/10 border-b border-slate-700 p-4 flex items-start gap-3">
-                          <span className="text-2xl">🤖</span>
-                          <div className="flex-1">
-                            <h3 className="font-bold text-slate-100">{idx + 1}. {fix.issue_id}</h3>
-                            <p className="text-sm text-slate-400 mt-1">{fix.explanation}</p>
-                          </div>
-                          <span className="text-xs bg-green-500/20 text-green-400 border border-green-500/50 px-3 py-1 rounded-full whitespace-nowrap">
-                            AI Generated
-                          </span>
-                        </div>
-                        {fix.code_snippet && (
-                          <div className="p-4 overflow-x-auto">
-                            <pre className="font-mono text-xs text-green-400 bg-slate-950 p-4 rounded border border-slate-700">
-                              {fix.code_snippet}
-                            </pre>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+    <Card title="Fix generati dall'AI" description="Spiegazione e codice pronto da applicare" icon={FiCode} actions={<Badge>{fixes.length}</Badge>}>
+      {fixes.length > 0 ? (
+        <ol className="space-y-3">
+          {fixes.map((fix, idx) => (
+            <li key={idx} className="overflow-hidden rounded-lg border border-line">
+              <div className="flex items-start gap-3 px-4 py-3">
+                <span className="mt-0.5 flex h-5 min-w-5 items-center justify-center rounded-md border border-line-strong px-1 text-[11px] tabular-nums text-ink-muted">
+                  {idx + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm text-ink">{fix.issue_id}</span>
+                    <Badge tone="accent">AI</Badge>
                   </div>
-                ) : (
-                  <p className="text-slate-400 text-center py-8">No fixes generated yet.</p>
-                )}
+                  {fix.explanation && <p className="mt-1 text-sm text-ink-muted">{fix.explanation}</p>}
+                </div>
               </div>
+              {fix.code_snippet && (
+                <pre className="overflow-x-auto border-t border-line bg-canvas p-4 font-mono text-xs leading-relaxed text-ink">{fix.code_snippet}</pre>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <EmptyState icon={FiCode} title="Nessun fix generato">
+          L&apos;AI non ha prodotto correzioni per questa scansione.
+        </EmptyState>
+      )}
+    </Card>
   );
 }

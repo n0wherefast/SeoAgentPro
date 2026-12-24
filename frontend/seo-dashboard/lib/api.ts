@@ -34,7 +34,7 @@ async function fetchJson(url: string, init?: RequestInit) {
 
 const GRAPH_EVENTS = [
   "scrape", "technical", "onpage_errors", "sitemap_analysis", "performance",
-  "seo_score", "competitors", "fixes", "report",
+  "authority", "seo_score", "competitors", "fixes", "report",
 ];
 
 export function graphScanStream(
@@ -68,6 +68,7 @@ export function graphScanStream(
           seo_score: final?.seo_score ?? partial.seo_score?.score ?? 0,
           technical_data: final?.technical_data ?? partial.technical,
           performance_data: final?.performance_data ?? partial.performance,
+          authority_data: final?.authority_data ?? partial.authority,
           fixes: final?.fixes ?? partial.fixes ?? [],
           competitors: final?.competitors ?? partial.competitors ?? [],
           report: final?.report ?? partial.report?.content ?? "",
@@ -116,6 +117,17 @@ export interface LLMConfig {
   /** true when ADMIN_API_KEY is unset and this browser is not on the backend machine */
   config_locked?: boolean;
   providers: Record<string, LLMProviderInfo>;
+  /** External services such as PageSpeed: same masking rules as the providers */
+  services?: Record<string, ServiceInfo>;
+}
+
+export interface ServiceInfo {
+  label: string;
+  description: string;
+  has_key: boolean;
+  key_hint: string | null;
+  key_source: "settings" | "env" | null;
+  key_url: string;
 }
 
 export interface ProviderUpdate {
@@ -192,4 +204,15 @@ export async function testProvider(provider: string, model?: string): Promise<Pr
 
 export async function listProviderModels(provider: string): Promise<{ models: string[] }> {
   return fetchJson(`${API_BASE}/llm/providers/${encodeURIComponent(provider)}/models`, jsonAdmin("POST", {}));
+}
+
+export async function saveServiceKey(
+  service: string,
+  update: { api_key?: string; clear_api_key?: boolean }
+): Promise<{ status: string; service: ServiceInfo }> {
+  return fetchJson(`${API_BASE}/llm/services/${encodeURIComponent(service)}`, jsonAdmin("PUT", update));
+}
+
+export async function testService(service: string): Promise<ProviderTestResult> {
+  return fetchJson(`${API_BASE}/llm/services/${encodeURIComponent(service)}/test`, jsonAdmin("POST", {}));
 }

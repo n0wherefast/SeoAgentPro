@@ -8,6 +8,8 @@ import { ScanProgress, advanceProgress } from "../components/ScanProgress";
 import { API_BASE } from "@/lib/api";
 import { openScanStream } from "@/lib/sse";
 import { saveScanContext } from "@/lib/scanHistory";
+import { FiSearch, FiZap } from "react-icons/fi";
+import { Alert, EmptyState, PageHeader } from "../components/ui";
 
 export default function QuickScanPage() {
   const [url, setUrl] = useState("");
@@ -65,44 +67,49 @@ export default function QuickScanPage() {
   };
 
   return (
-    <main className="min-h-screen bg-linear-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-50">
-      <div className="mx-auto w-full max-w-7xl px-3 sm:px-4 py-6 sm:py-8">
-        <header className="mb-6">
-          <h1 className="text-2xl font-bold">Quick Scan</h1>
-          <p className="text-sm text-slate-300">Esegui una scansione rapida per ottenere problemi on-page e analisi tecnica.</p>
-        </header>
+    <div>
+      <PageHeader
+        icon={FiZap}
+        title="Quick Scan"
+        description="Scansione rapida di una pagina: problemi on-page, meta tag e controlli tecnici. Non usa l'AI."
+      />
 
-        <section className="rounded-2xl border border-slate-800 bg-slate-950/40 p-4 md:p-6">
-          <ScanForm
-            url={url}
-            setUrl={setUrl}
-            competitor={competitor}
-            setCompetitor={setCompetitor}
-            keywords={keywords}
-            setKeywords={setKeywords}
-            loading={loading}
-            scanType={"quick"}
-            setScanType={() => {}}
-            showFullOption={false}
-            showExtras={false}
-            onSubmit={handleSubmit}
-          />
+      <ScanForm
+        url={url}
+        setUrl={setUrl}
+        competitor={competitor}
+        setCompetitor={setCompetitor}
+        keywords={keywords}
+        setKeywords={setKeywords}
+        loading={loading}
+        scanType={"quick"}
+        setScanType={() => {}}
+        showFullOption={false}
+        showExtras={false}
+        onSubmit={handleSubmit}
+      />
 
-          {(loading || progress) && <ScanProgress progress={progress} />}
+      {(loading || progress) && <ScanProgress progress={progress} />}
 
-          {error && <p className="mt-4 rounded-xl border border-rose-900/60 bg-rose-950/30 px-4 py-3 text-sm text-rose-200">{error}</p>}
-        </section>
+      {error && (
+        <Alert tone="danger" title="Scansione non riuscita" className="mt-4">
+          {error}
+        </Alert>
+      )}
 
-        {data && !error && (
-          <div className="mt-6">
-            <QuickScanResults data={data} />
-          </div>
-        )}
+      {data && !error && (
+        <div className="mt-6">
+          <QuickScanResults data={data} />
+        </div>
+      )}
 
-        {!data && !loading && !error && (
-          <p className="mt-6 text-sm text-slate-400">Inserisci un URL per avviare una Quick Scan.</p>
-        )}
-      </div>
-    </main>
+      {!data && !loading && !error && (
+        <div className="mt-6">
+          <EmptyState icon={FiSearch} title="Nessuna scansione avviata">
+            Inserisci l&apos;URL di una pagina per vedere problemi on-page e analisi tecnica.
+          </EmptyState>
+        </div>
+      )}
+    </div>
   );
 }

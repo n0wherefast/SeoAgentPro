@@ -7,10 +7,11 @@ import React from "react";
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
 /* ------------------------------------------------------------------ */
+// Same thresholds as the dashboard (scoreTone / scoreLabel in components/ui/tones.ts): 80 / 50
 export const scoreColor = (s: number) =>
-  s >= 75 ? "#059669" : s >= 50 ? "#d97706" : "#dc2626";
+  s >= 80 ? "#059669" : s >= 50 ? "#d97706" : "#dc2626";
 export const scoreLabel = (s: number) =>
-  s >= 75 ? "Buono" : s >= 50 ? "Medio" : "Critico";
+  s >= 80 ? "Buono" : s >= 50 ? "Da migliorare" : "Critico";
 export const priorityBg = (p: string | number | null | undefined) => {
   const l = String(p ?? "").toLowerCase();
   if (l.includes("high") || l.includes("alto") || l.includes("critic"))
@@ -54,13 +55,12 @@ export function parseMarkdownToInline(report: string, issues?: any[], fixes?: an
     const isCompetitor = lower.includes("competitor");
 
     // Icon
-    const icon = isExecutive ? "📝" : isTechnical ? "🔐" : (lower.includes("metriche") || lower.includes("metrics") || lower.includes("pagina")) ? "📊" : isProblems ? "⚠️" : isRoadmap ? "🗺️" : isCompetitor ? "⚔️" : lower.includes("contenuto") || lower.includes("content") ? "📄" : lower.includes("ottimizzazione") || lower.includes("optimization") ? "🚀" : "🔹";
 
     // Section heading
     elements.push(
       <div key={`sh-${sIdx}`} style={{ marginTop: sIdx === 0 ? "0" : "18px", marginBottom: "8px", borderBottom: "2px solid #0ea5e9", paddingBottom: "5px" }}>
         <h3 style={{ margin: 0, fontSize: "12pt", fontWeight: 700, color: "#0e7490" }}>
-          {icon} {title}
+          {title}
         </h3>
       </div>
     );

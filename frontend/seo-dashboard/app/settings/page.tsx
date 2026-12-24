@@ -6,12 +6,32 @@ import {
   getLLMConfig,
   listProviderModels,
   saveProviderSettings,
+  saveServiceKey,
   setAdminKey,
   setLLMConfig,
   testProvider,
+  testService,
   type LLMConfig,
   type LLMProviderInfo,
+  type ServiceInfo,
 } from "@/lib/api";
+import { FiActivity, FiCheck, FiExternalLink, FiEye, FiEyeOff, FiPlay, FiRefreshCw, FiSave, FiSettings, FiTrash2, FiZap } from "react-icons/fi";
+import { Alert, Badge, Button, Card, FieldLabel, PageHeader, SectionLabel, cn, inputClass } from "../components/ui";
+
+/** Provider monogram: the backend presets ship emoji icons, the UI uses a neutral mark. */
+function ProviderMark({ label, active }: { label: string; active?: boolean }) {
+  return (
+    <span
+      className={cn(
+        "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-sm font-semibold",
+        active ? "border-accent/40 bg-accent/10 text-accent" : "border-line bg-raised text-ink-muted"
+      )}
+      aria-hidden
+    >
+      {label.trim().charAt(0).toUpperCase()}
+    </span>
+  );
+}
 
 type Note = { type: "ok" | "error"; text: string };
 
@@ -47,6 +67,8 @@ export default function SettingsPage() {
   // Update one provider locally after a save, without losing what the user typed in other cards
   const applyProvider = (id: string, info: LLMProviderInfo) =>
     setConfig((prev) => (prev ? { ...prev, providers: { ...prev.providers, [id]: info } } : prev));
+  const applyService = (id: string, info: ServiceInfo) =>
+    setConfig((prev) => (prev ? { ...prev, services: { ...(prev.services ?? {}), [id]: info } } : prev));
 
   const saveAdminKey = () => {
     setAdminKey(adminKey.trim());
@@ -54,24 +76,35 @@ export default function SettingsPage() {
     setTimeout(() => setAdminSaved(false), 2000);
   };
 
+  const header = (
+    <PageHeader
+      icon={FiSettings}
+      title="Impostazioni"
+      description="Scegli il provider AI e inserisci le tue API key. Fix, report, roadmap, strategia e chat usano il provider attivo; PageSpeed calcola la performance."
+    />
+  );
+
   if (loadError) {
     return (
-      <div className="max-w-3xl mx-auto">
-        <h1 className="text-2xl font-bold mb-4">Impostazioni AI</h1>
-        <p className="rounded-xl border border-rose-900/60 bg-rose-950/30 px-4 py-3 text-sm text-rose-200">
+      <div className="max-w-4xl">
+        {header}
+        <Alert tone="danger" title="Configurazione non disponibile">
           {loadError}
-        </p>
-        <button
-          onClick={refresh}
-          className="mt-4 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-100"
-        >
+        </Alert>
+        <Button className="mt-4" icon={FiRefreshCw} onClick={refresh}>
           Riprova
-        </button>
+        </Button>
       </div>
     );
   }
 
-  if (!config) return <p className="text-sm text-slate-400">Caricamento…</p>;
+  if (!config)
+    return (
+      <div className="max-w-4xl">
+        {header}
+        <p className="text-sm text-ink-muted">Caricamento…</p>
+      </div>
+    );
 
   const providerIds = Object.keys(config.providers);
   const main = MAIN_PROVIDERS.filter((id) => providerIds.includes(id));
@@ -90,49 +123,36 @@ export default function SettingsPage() {
   );
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      <header>
-        <h1 className="text-2xl font-bold">Impostazioni AI</h1>
-        <p className="text-sm text-slate-300 mt-1">
-          Scegli il provider AI e inserisci la tua API key. Le funzioni AI (fix, report, roadmap, strategia, chat)
-          useranno il provider attivo.
-        </p>
-      </header>
+    <div className="max-w-4xl space-y-6">
+      {header}
 
-      <section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 flex flex-wrap items-center gap-3">
-        <span className="text-2xl">{active?.icon ?? "⚙️"}</span>
-        <div>
-          <div className="text-sm text-slate-400">Provider attivo</div>
-          <div className="font-semibold text-slate-100">
-            {active?.label ?? config.current_provider}{" "}
-            <span className="font-mono text-sm text-emerald-300">/ {config.current_model || "—"}</span>
-          </div>
+      <Card bodyClassName="flex flex-wrap items-center gap-3">
+        <ProviderMark label={active?.label ?? config.current_provider} active />
+        <div className="min-w-0">
+          <p className="text-xs text-ink-muted">Provider attivo</p>
+          <p className="text-sm font-medium text-ink">
+            {active?.label ?? config.current_provider}
+            <span className="ml-2 font-mono text-xs text-ink-muted">{config.current_model || "–"}</span>
+          </p>
+        </div>
+        <div className="ml-auto">
+          {active?.configured ? <Badge tone="success">Pronto</Badge> : <Badge tone="warning">Da configurare</Badge>}
         </div>
         {!active?.configured && (
-          <span className="ml-auto text-xs px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-            Non configurato: le sezioni AI non funzioneranno finché non completi questa scheda
-          </span>
+          <p className="w-full text-xs text-amber-300">Le funzioni AI non sono disponibili finché non completi la configurazione di questo provider.</p>
         )}
-      </section>
+      </Card>
 
       {config.config_locked && (
-        <section className="rounded-2xl border border-rose-500/40 bg-rose-500/5 p-4 text-sm text-rose-200">
-          <h2 className="font-semibold">Modifiche bloccate da questo dispositivo</h2>
-          <p className="text-xs text-rose-200/80 mt-1">
-            Il backend accetta modifiche alle impostazioni AI solo dal computer su cui è in esecuzione. Per
-            gestirle da remoto imposta <code>ADMIN_API_KEY</code> nel backend e riavvialo.
-          </p>
-        </section>
+        <Alert tone="danger" title="Modifiche bloccate da questo dispositivo">
+          Il backend accetta modifiche alle impostazioni AI solo dal computer su cui è in esecuzione. Per gestirle da remoto imposta{" "}
+          <code className="font-mono text-ink">ADMIN_API_KEY</code> nel backend e riavvialo.
+        </Alert>
       )}
 
       {config.admin_key_required && (
-        <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
-          <h2 className="text-sm font-semibold text-amber-200">Chiave amministratore richiesta</h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Questo server protegge le modifiche con <code className="text-slate-300">ADMIN_API_KEY</code>. Inseriscila
-            qui (resta solo in questo browser).
-          </p>
-          <div className="mt-3 flex gap-2">
+        <Card title="Chiave amministratore" description="Il server protegge le modifiche con ADMIN_API_KEY. Resta salvata solo in questo browser.">
+          <div className="flex gap-2">
             <input
               type="password"
               value={adminKey}
@@ -140,42 +160,51 @@ export default function SettingsPage() {
               autoComplete="off"
               aria-label="Chiave amministratore"
               placeholder="ADMIN_API_KEY"
-              className="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500"
+              className={inputClass}
             />
-            <button
-              onClick={saveAdminKey}
-              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-100"
-            >
-              {adminSaved ? "Salvata ✓" : "Salva"}
-            </button>
+            <Button icon={adminSaved ? FiCheck : FiSave} onClick={saveAdminKey}>
+              {adminSaved ? "Salvata" : "Salva"}
+            </Button>
           </div>
-        </section>
+        </Card>
       )}
 
-      <section className="space-y-4">{main.map(renderCard)}</section>
+      <section className="space-y-3">
+        <SectionLabel>Provider principali</SectionLabel>
+        {main.map(renderCard)}
+      </section>
 
       {others.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">Altri provider</h2>
+        <section className="space-y-3">
+          <SectionLabel>Altri provider</SectionLabel>
           {others.map(renderCard)}
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 text-xs text-slate-400 space-y-2">
-        <p>
-          <strong className="text-slate-300">RAG e AI Chat:</strong> funzionano con qualsiasi provider. Gli
-          embedding usano automaticamente la chiave <strong className="text-slate-300">OpenAI</strong> se
-          presente, altrimenti quella <strong className="text-slate-300">Google</strong>, altrimenti un modello
-          locale offline (nessuna chiave, qualità più lessicale che semantica). Cambiando l&apos;embedder la
-          cronologia scansioni e i PDF indicizzati con quello precedente non sono più consultabili.
-        </p>
-        <p>
-          <strong className="text-slate-300">Dove vengono salvate le chiavi:</strong> sul computer che esegue il
-          backend, nella cartella dati dell&apos;utente (Windows: <code>%LOCALAPPDATA%\SeoAgentPro</code>), fuori
-          dal progetto: non finiscono in git né in OneDrive. Non vengono mai rimandate al browser. Senza{" "}
-          <code>ADMIN_API_KEY</code> si possono modificare solo da quel computer.
-        </p>
-      </section>
+      {config.services && Object.keys(config.services).length > 0 && (
+        <section className="space-y-3">
+          <SectionLabel>Servizi</SectionLabel>
+          {Object.entries(config.services).map(([id, info]) => (
+            <ServiceCard key={id} id={id} info={info} onChange={(next) => applyService(id, next)} />
+          ))}
+        </section>
+      )}
+
+      <Card title="Note">
+        <div className="space-y-3 text-xs leading-relaxed text-ink-muted">
+          <p>
+            <span className="font-medium text-ink">RAG e AI Chat</span> funzionano con qualsiasi provider. Gli embedding usano la chiave
+            OpenAI se presente, altrimenti quella Google, altrimenti un modello locale offline (nessuna chiave, qualità più lessicale che
+            semantica). Cambiando embedder, la cronologia delle scansioni e i PDF indicizzati con quello precedente non sono più consultabili.
+          </p>
+          <p>
+            <span className="font-medium text-ink">Dove vengono salvate le chiavi:</span> sul computer che esegue il backend, nella cartella
+            dati dell&apos;utente (Windows: <code className="font-mono text-ink">%LOCALAPPDATA%\SeoAgentPro</code>), fuori dal progetto: non
+            finiscono in git né in OneDrive e non vengono mai rimandate al browser. Senza <code className="font-mono text-ink">ADMIN_API_KEY</code>{" "}
+            si possono modificare solo da quel computer.
+          </p>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -310,55 +339,32 @@ function ProviderCard({
     ? "Chiave mancante"
     : "Chiave opzionale";
 
-  const inputClass =
-    "w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500";
-  const buttonClass =
-    "px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
-
   return (
-    <article
-      className={`rounded-2xl border p-5 bg-slate-900/60 ${
-        isActive ? "border-emerald-500/50 shadow-lg shadow-emerald-500/5" : "border-slate-800"
-      }`}
-    >
-      <div className="flex flex-wrap items-start gap-3">
-        <span className="text-2xl">{info.icon}</span>
+    <article className={cn("rounded-xl border bg-surface", isActive ? "border-accent/40" : "border-line")}>
+      <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
+        <ProviderMark label={info.label} active={isActive} />
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold text-slate-100">{info.label}</h2>
-          <p className="text-xs text-slate-400 mt-0.5">{info.description}</p>
+          <h2 className="text-sm font-semibold text-ink">{info.label}</h2>
+          <p className="mt-0.5 text-xs text-ink-muted">{info.description}</p>
         </div>
-        <div className="flex flex-wrap gap-2 text-[11px]">
-          {isActive && (
-            <span className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Attivo</span>
-          )}
-          <span
-            className={`px-2 py-1 rounded border ${
-              info.configured
-                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
-                : "bg-amber-500/10 text-amber-300 border-amber-500/20"
-            }`}
-          >
-            {info.configured ? "Pronto" : "Da configurare"}
-          </span>
+        <div className="flex flex-wrap gap-1.5">
+          {isActive && <Badge tone="accent">Attivo</Badge>}
+          <Badge tone={info.configured ? "success" : "warning"}>{info.configured ? "Pronto" : "Da configurare"}</Badge>
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 p-5 md:grid-cols-2">
         <div className="md:col-span-2">
-          <div className="flex items-center justify-between mb-1">
-            <label htmlFor={`${id}-key`} className="text-xs font-medium text-slate-300">
-              API key <span className="text-slate-500">· {keyStatus}</span>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label htmlFor={`${id}-key`} className="text-xs font-medium text-ink-muted">
+              API key <span className="font-normal text-ink-subtle">· {keyStatus}</span>
             </label>
-            <a
-              href={info.key_url}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-sky-400 hover:text-sky-300"
-            >
-              {info.requires_key ? "Ottieni una chiave ↗" : "Sito del provider ↗"}
+            <a href={info.key_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-accent">
+              {info.requires_key ? "Ottieni una chiave" : "Sito del provider"}
+              <FiExternalLink className="h-3 w-3" />
             </a>
           </div>
-          <div className="flex gap-2">
+          <div className="relative">
             <input
               id={`${id}-key`}
               type={showKey ? "text" : "password"}
@@ -367,24 +373,25 @@ function ProviderCard({
               autoComplete="new-password"
               spellCheck={false}
               placeholder={info.has_key ? "Lascia vuoto per mantenere la chiave attuale" : "Incolla qui la tua API key"}
-              className={inputClass}
+              className={cn(inputClass, "pr-10")}
             />
             <button
               type="button"
               onClick={() => setShowKey((v) => !v)}
-              className={`${buttonClass} bg-slate-800 hover:bg-slate-700 text-slate-200`}
+              className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-subtle hover:bg-raised hover:text-ink"
               aria-label={showKey ? "Nascondi chiave" : "Mostra chiave"}
+              title={showKey ? "Nascondi chiave" : "Mostra chiave"}
             >
-              {showKey ? "Nascondi" : "Mostra"}
+              {showKey ? <FiEyeOff className="h-4 w-4" /> : <FiEye className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
         {info.base_url_editable && (
           <div>
-            <label htmlFor={`${id}-url`} className="block text-xs font-medium text-slate-300 mb-1">
+            <FieldLabel htmlFor={`${id}-url`} hint={info.default_base_url ? "vuoto = predefinito" : undefined}>
               Indirizzo (base URL)
-            </label>
+            </FieldLabel>
             <input
               id={`${id}-url`}
               type="url"
@@ -392,15 +399,14 @@ function ProviderCard({
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder={info.default_base_url ?? "https://…"}
               spellCheck={false}
-              className={`${inputClass} font-mono`}
+              className={cn(inputClass, "font-mono")}
             />
-            <p className="text-[11px] text-slate-500 mt-1">Vuoto = predefinito ({info.default_base_url}).</p>
           </div>
         )}
 
         <div className={info.base_url_editable ? "" : "md:col-span-2"}>
-          <div className="flex items-center justify-between mb-1">
-            <label htmlFor={`${id}-model`} className="text-xs font-medium text-slate-300">
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor={`${id}-model`} className="text-xs font-medium text-ink-muted">
               Modello
             </label>
             {info.supports_model_listing && (
@@ -408,9 +414,10 @@ function ProviderCard({
                 type="button"
                 onClick={handleLoadModels}
                 disabled={busy !== null || (info.requires_key && !info.has_key && !apiKey.trim())}
-                className="text-xs text-sky-400 hover:text-sky-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {busy === "models" ? "Carico…" : "Carica modelli"}
+                <FiRefreshCw className={cn("h-3 w-3", busy === "models" && "animate-spin")} />
+                {busy === "models" ? "Caricamento…" : "Carica modelli"}
               </button>
             )}
           </div>
@@ -421,7 +428,7 @@ function ProviderCard({
             onChange={(e) => setModel(e.target.value)}
             placeholder={info.free_text_model ? "Nome del modello o combo configurato" : info.default_model}
             spellCheck={false}
-            className={`${inputClass} font-mono`}
+            className={cn(inputClass, "font-mono")}
           />
           <datalist id={`${id}-models`}>
             {modelOptions.map((m) => (
@@ -431,51 +438,178 @@ function ProviderCard({
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <button
-          onClick={handleSave}
-          disabled={busy !== null || !dirty}
-          className={`${buttonClass} bg-emerald-500 hover:bg-emerald-400 text-slate-950`}
-        >
-          {busy === "save" ? "Salvo…" : "Salva"}
-        </button>
-        <button
-          onClick={handleTest}
-          disabled={busy !== null}
-          className={`${buttonClass} bg-slate-800 hover:bg-slate-700 text-slate-100`}
-        >
-          {busy === "test" ? "Testo…" : dirty ? "Salva e testa" : "Testa connessione"}
-        </button>
-        <button
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
+        <Button size="sm" variant="primary" icon={FiSave} loading={busy === "save"} onClick={handleSave} disabled={busy !== null || !dirty}>
+          Salva
+        </Button>
+        <Button size="sm" icon={FiPlay} loading={busy === "test"} onClick={handleTest} disabled={busy !== null}>
+          {dirty ? "Salva e testa" : "Testa connessione"}
+        </Button>
+        <Button
+          size="sm"
+          icon={isActive ? FiCheck : FiZap}
+          loading={busy === "activate"}
           onClick={handleActivate}
           disabled={busy !== null || dirty || !info.configured || isActive}
           title={dirty ? "Salva prima le modifiche" : !info.configured ? "Completa prima la configurazione" : undefined}
-          className={`${buttonClass} bg-sky-600 hover:bg-sky-500 text-white`}
         >
-          {busy === "activate" ? "Attivo…" : isActive ? "Già attivo" : "Usa questo provider"}
-        </button>
+          {isActive ? "Già attivo" : "Usa questo provider"}
+        </Button>
         {info.key_source === "settings" && (
-          <button
-            onClick={handleClearKey}
-            disabled={busy !== null}
-            className={`${buttonClass} ml-auto text-rose-300 hover:bg-rose-950/40`}
-          >
+          <Button size="sm" variant="ghost" icon={FiTrash2} className="ml-auto hover:text-rose-300" onClick={handleClearKey} disabled={busy !== null}>
             Rimuovi chiave
-          </button>
+          </Button>
         )}
       </div>
 
       {note && (
-        <p
-          role="status"
-          className={`mt-3 rounded-lg px-3 py-2 text-xs border ${
-            note.type === "ok"
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
-              : "bg-rose-500/10 border-rose-500/30 text-rose-200"
-          }`}
-        >
-          {note.text}
+        <div className="px-5 pb-4">
+          <Alert tone={note.type === "ok" ? "success" : "danger"}>{note.text}</Alert>
+        </div>
+      )}
+    </article>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+
+/** Key of a non-LLM service (PageSpeed). Anchored as #<id> so scan pages can link here. */
+function ServiceCard({ id, info, onChange }: { id: string; info: ServiceInfo; onChange: (info: ServiceInfo) => void }) {
+  const [apiKey, setApiKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [busy, setBusy] = useState<null | "save" | "test" | "clear">(null);
+  const [note, setNote] = useState<Note | null>(null);
+
+  const fail = (e: any) => setNote({ type: "error", text: e?.message || "Operazione non riuscita." });
+
+  async function save(): Promise<boolean> {
+    try {
+      const res = await saveServiceKey(id, { api_key: apiKey.trim() });
+      setApiKey("");
+      onChange(res.service);
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  }
+
+  async function handleSave() {
+    setBusy("save");
+    setNote(null);
+    if (await save()) setNote({ type: "ok", text: "Chiave salvata: le prossime scansioni la useranno." });
+    setBusy(null);
+  }
+
+  async function handleTest() {
+    setBusy("test");
+    setNote(null);
+    try {
+      if (apiKey.trim() && !(await save())) return;
+      const result = await testService(id);
+      setNote(
+        result.ok
+          ? { type: "ok", text: `Chiave valida. ${result.reply} (${Math.round((result.latency_ms ?? 0) / 1000)} s).` }
+          : { type: "error", text: result.error || "Test non riuscito." }
+      );
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleClear() {
+    if (!window.confirm(`Rimuovere la chiave salvata di ${info.label}?`)) return;
+    setBusy("clear");
+    setNote(null);
+    try {
+      const res = await saveServiceKey(id, { clear_api_key: true });
+      onChange(res.service);
+      setNote({ type: "ok", text: "Chiave rimossa." });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const keyStatus = info.has_key
+    ? info.key_source === "env"
+      ? `Chiave da .env (${info.key_hint})`
+      : `Chiave salvata (${info.key_hint})`
+    : "Chiave mancante";
+
+  return (
+    <article id={id} className="scroll-mt-6 rounded-xl border border-line bg-surface">
+      <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-ink-muted" aria-hidden>
+          <FiActivity className="h-4 w-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold text-ink">{info.label}</h2>
+          <p className="mt-0.5 text-xs text-ink-muted">{info.description}</p>
+        </div>
+        <Badge tone={info.has_key ? "success" : "warning"}>{info.has_key ? "Pronto" : "Da configurare"}</Badge>
+      </div>
+
+      <div className="space-y-3 p-5">
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label htmlFor={`${id}-key`} className="text-xs font-medium text-ink-muted">
+              API key <span className="font-normal text-ink-subtle">· {keyStatus}</span>
+            </label>
+            <a href={info.key_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-accent">
+              Ottieni una chiave gratuita
+              <FiExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+          <div className="relative">
+            <input
+              id={`${id}-key`}
+              type={showKey ? "text" : "password"}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              autoComplete="new-password"
+              spellCheck={false}
+              placeholder={info.has_key ? "Lascia vuoto per mantenere la chiave attuale" : "Incolla qui la chiave (inizia con AIza…)"}
+              className={cn(inputClass, "pr-10")}
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey((v) => !v)}
+              className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-subtle hover:bg-raised hover:text-ink"
+              aria-label={showKey ? "Nascondi chiave" : "Mostra chiave"}
+              title={showKey ? "Nascondi chiave" : "Mostra chiave"}
+            >
+              {showKey ? <FiEyeOff className="h-4 w-4" /> : <FiEye className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+        <p className="text-xs leading-relaxed text-ink-subtle">
+          Su Google Cloud crea un progetto, abilita la «PageSpeed Insights API» e genera una chiave API. Con la chiave la quota è di
+          25.000 analisi al giorno, gratis. Il test esegue un&apos;analisi reale di example.com e richiede fino a 30 secondi.
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
+        <Button size="sm" variant="primary" icon={FiSave} loading={busy === "save"} onClick={handleSave} disabled={busy !== null || !apiKey.trim()}>
+          Salva
+        </Button>
+        <Button size="sm" icon={FiPlay} loading={busy === "test"} onClick={handleTest} disabled={busy !== null || (!info.has_key && !apiKey.trim())}>
+          {apiKey.trim() ? "Salva e testa" : "Testa chiave"}
+        </Button>
+        {info.key_source === "settings" && (
+          <Button size="sm" variant="ghost" icon={FiTrash2} className="ml-auto hover:text-rose-300" onClick={handleClear} disabled={busy !== null}>
+            Rimuovi chiave
+          </Button>
+        )}
+      </div>
+
+      {note && (
+        <div className="px-5 pb-4">
+          <Alert tone={note.type === "ok" ? "success" : "danger"}>{note.text}</Alert>
+        </div>
       )}
     </article>
   );

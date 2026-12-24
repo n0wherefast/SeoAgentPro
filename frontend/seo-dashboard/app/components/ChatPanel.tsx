@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import ReactMarkdown from "react-markdown";
 import { API_BASE, adminHeaders } from "@/lib/api";
 import { loadMessages, saveMessages, serverConversationId, type Message, type ScanContext } from "@/lib/chatStorage";
 import {
@@ -11,7 +10,9 @@ import {
   loadScanHistory,
   setScanHistory as saveScanHistory,
 } from "@/lib/scanHistory";
-import { FiSend, FiTrash2, FiMessageCircle, FiX, FiLoader, FiDatabase, FiPaperclip } from "react-icons/fi";
+import { FiDatabase, FiLoader, FiMessageCircle, FiPaperclip, FiSend, FiTrash2, FiX } from "react-icons/fi";
+import { Badge, cn } from "./ui";
+import { Markdown } from "./ui/Markdown";
 
 interface ChatPanelProps {
   /** Optional scan_id to scope the chat to a specific scan */
@@ -26,7 +27,7 @@ interface ChatPanelProps {
 
 // Memoised so already-finished messages are not re-parsed while a new one streams in
 const MarkdownBody = React.memo(function MarkdownBody({ content }: { content: string }) {
-  return <ReactMarkdown>{content}</ReactMarkdown>;
+  return <Markdown>{content}</Markdown>;
 });
 
 export default function ChatPanel({
@@ -173,7 +174,7 @@ export default function ChatPanel({
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
-                    ? { ...m, content: `❌ Errore: ${data.error}` }
+                    ? { ...m, content: `**Errore:** ${data.error}` }
                     : m
                 )
               );
@@ -193,7 +194,7 @@ export default function ChatPanel({
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: `❌ Errore di connessione: ${err.message}` }
+              ? { ...m, content: `**Errore di connessione:** ${err.message}` }
               : m
           )
         );
@@ -222,14 +223,14 @@ export default function ChatPanel({
 
   // PDF Upload
   const [uploading, setUploading] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".pdf")) {
-      setUploadStatus("❌ Solo file PDF accettati");
+      setUploadStatus({ ok: false, text: "Sono accettati solo file PDF" });
       setTimeout(() => setUploadStatus(null), 3000);
       return;
     }
@@ -249,17 +250,17 @@ export default function ChatPanel({
         throw new Error(err.detail || `HTTP ${res.status}`);
       }
       const data = await res.json();
-      setUploadStatus(`✅ ${data.filename} indicizzato (${data.pages} pagine, ${data.chunks} chunk)`);
+      setUploadStatus({ ok: true, text: `${data.filename} indicizzato (${data.pages} pagine, ${data.chunks} frammenti)` });
       // Add a system message about the upload
       const sysMsg: Message = {
         id: `system-${Date.now()}`,
         role: "assistant",
-        content: `📄 **Documento caricato:** ${data.filename}\n\n${data.pages} pagine indicizzate. Ora puoi farmi domande su questo documento!`,
+        content: `**Documento caricato:** ${data.filename}\n\n${data.pages} pagine indicizzate. Ora puoi farmi domande su questo documento!`,
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, sysMsg]);
     } catch (err: any) {
-      setUploadStatus(`❌ ${err.message}`);
+      setUploadStatus({ ok: false, text: err.message });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -274,84 +275,84 @@ export default function ChatPanel({
     }
   };
 
+  const iconButton =
+    "inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-40";
+
+  const suggestions = effectiveDomain
+    ? [`Analizza gli errori di ${effectiveDomain}`, `Come migliorare la SEO di ${effectiveDomain}?`, "Quali sono le priorità?", "Genera un piano d'azione"]
+    : ["Come migliorare il mio LCP?", "Cos'è lo schema markup?", "Analizza gli errori del mio sito", "Come fare keyword research?"];
+
   const chatContent = (
-    <div className="flex flex-col h-full ">
+    <div className="flex h-full flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700 bg-slate-800/50">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center">
-            <FiMessageCircle className="text-emerald-400 text-sm" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-white">SEO AI Chat</h3>
-            <p className="text-xs text-slate-400">
-              {effectiveDomain ? `Contesto: ${effectiveDomain}` : "Knowledge base SEO"}
-            </p>
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-accent">
+            <FiMessageCircle className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-ink">Assistente SEO</h2>
+            <p className="truncate text-xs text-ink-muted">{effectiveDomain ? `Contesto: ${effectiveDomain}` : "Knowledge base SEO e documenti caricati"}</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
-          {/* Scan context picker */}
           <button
+            type="button"
             onClick={() => setShowScanPicker(!showScanPicker)}
-            className={`p-1.5 rounded-lg transition-colors ${
-              effectiveScanId
-                ? "text-emerald-400 hover:bg-emerald-900/30"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-700/50"
-            }`}
-            title={effectiveScanId ? `Scansione attiva: ${effectiveDomain}` : "Seleziona scansione"}
+            className={cn(iconButton, (effectiveScanId || showScanPicker) && "text-accent")}
+            title={effectiveScanId ? `Scansione attiva: ${effectiveDomain}` : "Scegli una scansione come contesto"}
+            aria-expanded={showScanPicker}
           >
-            <FiDatabase className="text-sm" />
+            <FiDatabase className="h-4 w-4" />
           </button>
-          <button
-            onClick={clearChat}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700/50 transition-colors"
-            title="Cancella conversazione"
-          >
-            <FiTrash2 className="text-sm" />
+          <button type="button" onClick={clearChat} className={cn(iconButton, "hover:text-rose-300")} title="Cancella conversazione">
+            <FiTrash2 className="h-4 w-4" />
           </button>
           {floating && (
-            <button
-              onClick={() => setIsOpen(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors"
-            >
-              <FiX className="text-sm" />
+            <button type="button" onClick={() => setIsOpen(false)} className={iconButton} title="Chiudi">
+              <FiX className="h-4 w-4" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Scan context badge */}
+      {/* Active scan context */}
       {effectiveScanId && !showScanPicker && (
-        <div className="px-4 py-2 bg-emerald-950/30 border-b border-emerald-900/40 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-xs text-emerald-300 flex-1 truncate">
-            📊 Scansione attiva: <strong>{effectiveDomain}</strong>
-            {activeScan?.seo_score ? ` — Score: ${activeScan.seo_score}` : ""}
+        <div className="flex items-center gap-2 border-b border-line bg-raised/30 px-4 py-2">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <span className="flex-1 truncate text-xs text-ink-muted">
+            Scansione attiva: <span className="font-medium text-ink">{effectiveDomain}</span>
+            {activeScan?.seo_score ? ` · punteggio ${activeScan.seo_score}` : ""}
           </span>
           <button
-            onClick={() => { setActiveScan(null); setShowScanPicker(false); }}
-            className="text-xs text-slate-500 hover:text-red-400 transition-colors"
+            type="button"
+            onClick={() => {
+              setActiveScan(null);
+              setShowScanPicker(false);
+            }}
+            className="rounded p-0.5 text-ink-subtle transition-colors hover:text-rose-300"
             title="Rimuovi contesto scansione"
           >
-            ✕
+            <FiX className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Scan picker dropdown */}
+      {/* Scan picker */}
       {showScanPicker && (
-        <div className="px-4 py-3 bg-slate-800/80 border-b border-slate-700 space-y-2 max-h-48 overflow-y-auto">
-          <div className="flex items-center justify-between mb-1">
-            <p className="text-xs text-slate-400 font-medium">Seleziona scansione per contesto:</p>
+        <div className="max-h-56 space-y-1.5 overflow-y-auto border-b border-line bg-raised/20 px-4 py-3">
+          <div className="mb-1 flex items-center justify-between">
+            <p className="text-xs font-medium text-ink-muted">Scansione da usare come contesto</p>
             {scanHistory.length > 0 && (
               <button
+                type="button"
                 onClick={() => {
                   clearScanHistory();
                   setScanHistory([]);
                   setActiveScan(null);
                   setShowScanPicker(false);
                 }}
-                className="text-[10px] px-2 py-0.5 rounded bg-red-950/40 text-red-400 hover:bg-red-900/50 transition-colors"
+                className="text-[11px] text-ink-subtle transition-colors hover:text-rose-300"
                 title="Elimina tutti i contesti salvati"
               >
                 Elimina tutti
@@ -359,94 +360,92 @@ export default function ChatPanel({
             )}
           </div>
           {scanHistory.length === 0 ? (
-            <p className="text-xs text-slate-500 italic">Nessuna scansione trovata. Esegui un Full Scan prima.</p>
+            <p className="text-xs italic text-ink-subtle">Nessuna scansione salvata: esegui prima una scansione.</p>
           ) : (
-            scanHistory.map((scan, i) => (
-              <div
-                key={`${scan.scan_id}-${i}`}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-colors ${
-                  effectiveScanId === scan.scan_id
-                    ? "bg-emerald-900/40 border border-emerald-700/50 text-emerald-200"
-                    : "bg-slate-900/60 hover:bg-slate-700/60 text-slate-300"
-                }`}
-              >
-                <button
-                  onClick={() => { setActiveScan(scan); setShowScanPicker(false); }}
-                  className="flex-1 text-left"
+            scanHistory.map((scan, i) => {
+              const active = effectiveScanId === scan.scan_id;
+              return (
+                <div
+                  key={`${scan.scan_id}-${i}`}
+                  className={cn(
+                    "flex items-center gap-2 rounded-lg border px-3 py-2 text-xs transition-colors",
+                    active ? "border-accent/40 bg-accent/10" : "border-line bg-surface hover:bg-raised/60"
+                  )}
                 >
-                  <div className="font-medium truncate">{scan.domain || scan.url}</div>
-                  <div className="text-slate-500 mt-0.5">
-                    {scan.seo_score ? `Score: ${scan.seo_score} · ` : ""}
-                    {scan.timestamp ? new Date(scan.timestamp).toLocaleDateString("it-IT") : ""}
-                  </div>
-                </button>
-                <button
-                  onClick={() => {
-                    const updated = scanHistory.filter((_, idx) => idx !== i);
-                    setScanHistory(updated);
-                    saveScanHistory(updated);
-                    if (activeScan?.scan_id === scan.scan_id) {
-                      setActiveScan(null);
-                      clearLastScan();
-                    }
-                  }}
-                  className="p-1 rounded text-slate-500 hover:text-red-400 hover:bg-red-950/30 transition-colors shrink-0"
-                  title="Elimina questo contesto"
-                >
-                  <FiTrash2 className="text-xs" />
-                </button>
-              </div>
-            ))
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveScan(scan);
+                      setShowScanPicker(false);
+                    }}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="truncate font-medium text-ink">{scan.domain || scan.url}</div>
+                    <div className="mt-0.5 text-ink-subtle">
+                      {scan.seo_score ? `Punteggio ${scan.seo_score} · ` : ""}
+                      {scan.timestamp ? new Date(scan.timestamp).toLocaleDateString("it-IT") : ""}
+                    </div>
+                  </button>
+                  {active && <Badge tone="accent">Attiva</Badge>}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updated = scanHistory.filter((_, idx) => idx !== i);
+                      setScanHistory(updated);
+                      saveScanHistory(updated);
+                      if (activeScan?.scan_id === scan.scan_id) {
+                        setActiveScan(null);
+                        clearLastScan();
+                      }
+                    }}
+                    className="shrink-0 rounded p-1 text-ink-subtle transition-colors hover:text-rose-300"
+                    title="Elimina questo contesto"
+                  >
+                    <FiTrash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })
           )}
           {effectiveScanId && (
             <button
-              onClick={() => { setActiveScan(null); clearLastScan(); setShowScanPicker(false); }}
-              className="w-full text-left px-3 py-2 rounded-lg text-xs bg-red-950/30 hover:bg-red-900/40 text-red-300 transition-colors"
+              type="button"
+              onClick={() => {
+                setActiveScan(null);
+                clearLastScan();
+                setShowScanPicker(false);
+              }}
+              className="w-full rounded-lg px-3 py-2 text-left text-xs text-ink-muted transition-colors hover:bg-raised hover:text-rose-300"
             >
-              ✕ Rimuovi contesto attivo
+              Rimuovi contesto attivo
             </button>
           )}
         </div>
       )}
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+      <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
         {messages.length === 0 && (
-          <div className="text-center py-12">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-emerald-500/10 flex items-center justify-center">
-              <FiMessageCircle className="text-emerald-400 text-2xl" />
-            </div>
-            <h4 className="text-lg font-medium text-white mb-2">
-              Ciao! Sono il tuo assistente SEO 🚀
-            </h4>
-            <p className="text-sm text-slate-400 max-w-sm mx-auto">
-              Chiedimi qualsiasi cosa su SEO, performance, sicurezza, o analizza
-              i risultati delle tue scansioni.
+          <div className="mx-auto max-w-md py-10 text-center">
+            <span className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-raised text-accent">
+              <FiMessageCircle className="h-5 w-5" />
+            </span>
+            <h3 className="text-base font-medium text-ink">Come posso aiutarti?</h3>
+            <p className="mt-1 text-sm text-ink-muted">
+              Domande su SEO, performance e sicurezza, oppure sui risultati delle tue scansioni e sui PDF caricati.
             </p>
             {effectiveDomain && (
-              <p className="mt-2 text-xs text-emerald-400">
-                📊 Ho accesso ai dati della scansione di <strong>{effectiveDomain}</strong>
+              <p className="mt-2 text-xs text-ink-muted">
+                Ho accesso alla scansione di <span className="font-medium text-ink">{effectiveDomain}</span>.
               </p>
             )}
             <div className="mt-6 flex flex-wrap justify-center gap-2">
-              {(effectiveDomain
-                ? [
-                    `Analizza gli errori di ${effectiveDomain}`,
-                    `Come migliorare il SEO di ${effectiveDomain}?`,
-                    "Quali sono le priorità?",
-                    "Genera un piano d'azione",
-                  ]
-                : [
-                    "Come migliorare il mio LCP?",
-                    "Cos'è lo schema markup?",
-                    "Analizza gli errori del mio sito",
-                    "Come fare keyword research?",
-                  ]
-              ).map((suggestion) => (
+              {suggestions.map((suggestion) => (
                 <button
+                  type="button"
                   key={suggestion}
                   onClick={() => setInput(suggestion)}
-                  className="text-xs px-3 py-1.5 rounded-full border border-slate-700 text-slate-300 hover:text-emerald-300 hover:border-emerald-500/50 transition-colors"
+                  className="rounded-full border border-line-strong px-3 py-1.5 text-xs text-ink-muted transition-colors hover:border-accent/50 hover:text-ink"
                 >
                   {suggestion}
                 </button>
@@ -455,93 +454,78 @@ export default function ChatPanel({
           </div>
         )}
 
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-          >
-            {msg.role === "user" ? (
-              <div className="max-w-[85%] rounded-2xl px-4 py-2.5 bg-emerald-600 text-white rounded-br-md">
-                <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
-              </div>
-            ) : (
-              <div className="max-w-[90%] px-1 py-1 text-slate-100">
-                <div className="prose prose-invert prose-sm max-w-none [&_pre]:bg-slate-900 [&_pre]:rounded-lg [&_pre]:p-3 [&_code]:text-emerald-300 [&_a]:text-emerald-400">
-                  <MarkdownBody content={msg.content || "🧠"} />
+        {messages.map((msg) => {
+          const isLast = msg.id === messages[messages.length - 1]?.id;
+          return (
+            <div key={msg.id} className={cn("flex", msg.role === "user" ? "justify-end" : "justify-start")}>
+              {msg.role === "user" ? (
+                <div className="max-w-[85%] rounded-xl rounded-br-sm border border-line-strong bg-raised px-4 py-2.5">
+                  <p className="whitespace-pre-wrap text-sm text-ink">{msg.content}</p>
                 </div>
-                {isStreaming && msg.id === messages[messages.length - 1]?.id && (
-                  <span className="inline-block w-4 h-4 bg-emerald-400 animate-pulse ml-0.5 rounded-full" />
-                )}
-              </div>
-            )}
-          </div>
-        ))}
+              ) : (
+                <div className="max-w-[92%] min-w-0">
+                  {msg.content ? (
+                    <MarkdownBody content={msg.content} />
+                  ) : (
+                    <span className="inline-flex items-center gap-2 text-sm text-ink-subtle">
+                      <FiLoader className="h-4 w-4 animate-spin" /> Sto pensando…
+                    </span>
+                  )}
+                  {isStreaming && isLast && msg.content && (
+                    <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-accent align-middle" />
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Upload status banner */}
       {uploadStatus && (
-        <div className={`px-4 py-2 text-xs border-t ${
-          uploadStatus.startsWith("✅")
-            ? "bg-emerald-950/30 border-emerald-900/40 text-emerald-300"
-            : uploadStatus.startsWith("❌")
-            ? "bg-red-950/30 border-red-900/40 text-red-300"
-            : "bg-slate-800/50 border-slate-700 text-slate-300"
-        }`}>
-          {uploadStatus}
+        <div
+          role="status"
+          className={cn("border-t px-4 py-2 text-xs", uploadStatus.ok ? "border-line bg-emerald-500/5 text-emerald-300" : "border-line bg-rose-500/5 text-rose-300")}
+        >
+          {uploadStatus.text}
         </div>
       )}
 
       {/* Input */}
-      <div className="px-4 py-3 border-t border-slate-700 bg-slate-800/30">
-        <div className="flex items-end gap-2">
-          {/* Hidden file input */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf"
-            onChange={handlePdfUpload}
-            className="hidden"
-          />
-          {/* PDF upload button */}
+      <div className="border-t border-line p-3">
+        <div className="flex items-end gap-2 rounded-xl border border-line-strong bg-canvas p-1.5 transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+          <input ref={fileInputRef} type="file" accept=".pdf" onChange={handlePdfUpload} className="hidden" />
           <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading || isStreaming}
-            className="p-2.5 rounded-xl border border-slate-700 text-slate-400 hover:text-emerald-400 hover:border-emerald-500/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
-            title="Carica un PDF per l'analisi AI"
+            className={cn(iconButton, "h-9 w-9 shrink-0")}
+            title="Carica un PDF da analizzare"
           >
-            {uploading ? (
-              <FiLoader className="text-lg animate-spin" />
-            ) : (
-              <FiPaperclip className="text-lg" />
-            )}
+            {uploading ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiPaperclip className="h-4 w-4" />}
           </button>
           <textarea
             ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={
-              effectiveDomain
-                ? `Chiedi qualcosa su ${effectiveDomain}...`
-                : "Chiedi qualcosa al tuo assistente SEO..."
-            }
+            placeholder={effectiveDomain ? `Chiedi qualcosa su ${effectiveDomain}…` : "Scrivi un messaggio…"}
             rows={1}
-            className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/25 resize-none overflow-hidden"
+            aria-label="Messaggio"
+            className="flex-1 resize-none overflow-hidden bg-transparent px-1 py-2 text-sm text-ink placeholder:text-ink-subtle focus:outline-none"
             disabled={isStreaming}
           />
           <button
+            type="button"
             onClick={sendMessage}
             disabled={!input.trim() || isStreaming}
-            className="p-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
+            title="Invia"
           >
-            {isStreaming ? (
-              <FiLoader className="text-lg animate-spin" />
-            ) : (
-              <FiSend className="text-lg" />
-            )}
+            {isStreaming ? <FiLoader className="h-4 w-4 animate-spin" /> : <FiSend className="h-4 w-4" />}
           </button>
         </div>
+        <p className="mt-1.5 px-1 text-[11px] text-ink-subtle">Invio per inviare, Maiusc+Invio per andare a capo</p>
       </div>
     </div>
   );
@@ -550,19 +534,18 @@ export default function ChatPanel({
   if (floating) {
     return (
       <>
-        {/* FAB Button */}
         {!isOpen && (
           <button
+            type="button"
             onClick={() => setIsOpen(true)}
-            className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-emerald-600 text-white shadow-lg shadow-emerald-900/30 hover:bg-emerald-500 transition-all flex items-center justify-center"
+            className="fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-accent-ink shadow-lg shadow-black/40 transition-colors hover:bg-accent-strong"
+            title="Apri la chat"
           >
-            <FiMessageCircle className="text-xl" />
+            <FiMessageCircle className="h-5 w-5" />
           </button>
         )}
-
-        {/* Drawer */}
         {isOpen && (
-          <div className="fixed bottom-6 right-6 z-50 w-[400px] h-[600px] max-h-[80vh] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl shadow-black/40 flex flex-col overflow-hidden">
+          <div className="fixed bottom-6 right-6 z-50 flex h-[600px] max-h-[80vh] w-[400px] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-2xl shadow-black/50">
             {chatContent}
           </div>
         )}
@@ -570,10 +553,5 @@ export default function ChatPanel({
     );
   }
 
-  // Inline mode
-  return (
-    <div className="h-full rounded-2xl bg-slate-900 border border-slate-700 flex flex-col overflow-hidden">
-      {chatContent}
-    </div>
-  );
+  return <div className="flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface">{chatContent}</div>;
 }

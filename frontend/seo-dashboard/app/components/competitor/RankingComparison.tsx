@@ -1,16 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { FiAward, FiTrendingDown, FiTrendingUp } from "react-icons/fi";
+import { Alert, CollapsibleCard, SectionLabel, StatTile, chart, chartTooltip, type Tone } from "../ui";
 
 interface ScoreSet {
   authority?: number | null;
@@ -29,162 +21,115 @@ interface RankingData {
   delta?: Record<string, number | null>;
 }
 
-// Componente per l'analisi interpretativa come un Data Analyst
-function DataAnalysisInsight({ 
-  ranking, 
-  myScores, 
-  compScores 
-}: { 
-  ranking: RankingData; 
-  myScores: ScoreSet; 
-  compScores: ScoreSet;
-}) {
-  // Calcola differenze e identifica punti di forza/debolezza
-  const metrics = [
-    { key: "authority", label: "Trust signals", you: myScores.authority ?? 0, comp: compScores.authority ?? 0 },
-    { key: "content", label: "Content", you: myScores.content ?? 0, comp: compScores.content ?? 0 },
-    { key: "performance", label: "Performance", you: myScores.performance ?? 0, comp: compScores.performance ?? 0 },
-    { key: "technical", label: "Technical", you: myScores.technical ?? 0, comp: compScores.technical ?? 0 },
-    { key: "keyword_coverage", label: "Keywords", you: myScores.keyword_coverage ?? 0, comp: compScores.keyword_coverage ?? 0 },
-  ];
+const METRICS = [
+  { key: "authority", label: "Segnali di fiducia" },
+  { key: "content", label: "Contenuti" },
+  { key: "performance", label: "Performance" },
+  { key: "technical", label: "Tecnica" },
+  { key: "keyword_coverage", label: "Keyword" },
+] as const;
 
-  const strengths = metrics.filter(m => m.you > m.comp && m.you > 0);
-  const weaknesses = metrics.filter(m => m.comp > m.you && m.comp > 0);
-  const ties = metrics.filter(m => m.you === m.comp && m.you > 0);
-  
-  const biggestGap = [...weaknesses].sort((a, b) => (b.comp - b.you) - (a.comp - a.you))[0];
-  const biggestAdvantage = [...strengths].sort((a, b) => (b.you - b.comp) - (a.you - a.comp))[0];
-  
+type MetricDelta = { key: string; label: string; you: number; comp: number };
+
+function DeltaList({ items, positive }: { items: MetricDelta[]; positive: boolean }) {
+  return (
+    <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+      {items.map((m) => (
+        <li key={m.key} className="flex items-center justify-between px-3 py-2 text-sm">
+          <span className="text-ink-muted">{m.label}</span>
+          <span className="font-mono text-xs tabular-nums text-ink">
+            {m.you} vs {m.comp}{" "}
+            <span className={positive ? "text-emerald-400" : "text-amber-400"}>
+              ({positive ? "+" : "−"}
+              {Math.abs(m.you - m.comp)})
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Plain-language reading of the comparison, like a data analyst would write it. */
+function DataAnalysisInsight({ ranking, myScores, compScores }: { ranking: RankingData; myScores: ScoreSet; compScores: ScoreSet }) {
+  const metrics = METRICS.map((m) => ({ ...m, you: myScores[m.key] ?? 0, comp: compScores[m.key] ?? 0 }));
+
+  const strengths = metrics.filter((m) => m.you > m.comp && m.you > 0);
+  const weaknesses = metrics.filter((m) => m.comp > m.you && m.comp > 0);
+  const ties = metrics.filter((m) => m.you === m.comp && m.you > 0);
+
+  const biggestGap = [...weaknesses].sort((a, b) => b.comp - b.you - (a.comp - a.you))[0];
+  const biggestAdvantage = [...strengths].sort((a, b) => b.you - b.comp - (a.you - a.comp))[0];
+
   const overallDiff = ranking.my_overall - ranking.comp_overall;
-  const overallDiffPercent = ranking.comp_overall > 0 
-    ? Math.abs(Math.round((overallDiff / ranking.comp_overall) * 100)) 
-    : 0;
+  const overallDiffPercent = ranking.comp_overall > 0 ? Math.abs(Math.round((overallDiff / ranking.comp_overall) * 100)) : 0;
+
+  const verdict: { tone: Tone; title: string; text: string } =
+    ranking.winner === "you"
+      ? {
+          tone: "success",
+          title: "Il tuo sito è in vantaggio",
+          text: `Punteggio complessivo ${ranking.my_overall} contro ${ranking.comp_overall}${overallDiffPercent > 0 ? ` (+${overallDiffPercent}%)` : ""}.`,
+        }
+      : ranking.winner === "competitor"
+        ? {
+            tone: "warning",
+            title: "Il competitor è in vantaggio",
+            text: `Punteggio complessivo ${ranking.comp_overall} contro il tuo ${ranking.my_overall}${overallDiffPercent > 0 ? ` (−${overallDiffPercent}%)` : ""}.`,
+          }
+        : { tone: "info", title: "Situazione di parità", text: `Punteggi molto simili: ${ranking.my_overall} contro ${ranking.comp_overall}.` };
+
+  const insights: string[] = [];
+  if (biggestGap)
+    insights.push(`Priorità massima: migliora ${biggestGap.label}, dove hai un divario di ${biggestGap.comp - biggestGap.you} punti.`);
+  if (biggestAdvantage)
+    insights.push(`Consolida il vantaggio in ${biggestAdvantage.label} (+${biggestAdvantage.you - biggestAdvantage.comp} punti).`);
+  if (weaknesses.length === 0 && strengths.length > 0)
+    insights.push("Nessuna area critica: mantieni i punti di forza e continua a monitorare il competitor.");
+  if (ranking.winner === "competitor" && overallDiffPercent > 20)
+    insights.push(`Divario significativo (${overallDiffPercent}%): serve un piano d'azione strutturato.`);
+  if (ties.length > 0) insights.push(`Parità in ${ties.map((t) => t.label).join(", ")}: piccoli miglioramenti possono fare la differenza.`);
 
   return (
-    <div className="rounded-xl bg-slate-800/40 border border-slate-700/50 p-5 space-y-4">
-      <div className="flex items-center gap-2">
-        <span className="text-2xl">📊</span>
-        <h4 className="text-lg font-bold text-white">Analisi Interpretativa</h4>
-      </div>
+    <div className="space-y-4">
+      <Alert tone={verdict.tone} title={verdict.title}>
+        {verdict.text}
+      </Alert>
 
-      {/* Verdetto Generale */}
-      <div className={`p-4 rounded-lg ${
-        ranking.winner === "you" 
-          ? "bg-emerald-500/10 border border-emerald-500/30" 
-          : ranking.winner === "competitor"
-            ? "bg-orange-500/10 border border-orange-500/30"
-            : "bg-blue-500/10 border border-blue-500/30"
-      }`}>
-        <p className="text-base text-slate-300 leading-relaxed">
-          {ranking.winner === "you" ? (
-            <>
-              <strong className="text-emerald-400">✅ Il tuo sito è in vantaggio</strong> con un punteggio complessivo di <strong className="text-white">{ranking.my_overall}</strong> contro <strong className="text-white">{ranking.comp_overall}</strong> del competitor
-              {overallDiffPercent > 0 && <> ({overallDiffPercent}% in più)</>}.
-            </>
-          ) : ranking.winner === "competitor" ? (
-            <>
-              <strong className="text-orange-400">⚠️ Il competitor è in vantaggio</strong> con un punteggio di <strong className="text-white">{ranking.comp_overall}</strong> contro il tuo <strong className="text-white">{ranking.my_overall}</strong>
-              {overallDiffPercent > 0 && <> ({overallDiffPercent}% in meno)</>}.
-            </>
-          ) : (
-            <>
-              <strong className="text-blue-400">🤝 Situazione di parità</strong> — entrambi i siti hanno punteggi molto simili ({ranking.my_overall} vs {ranking.comp_overall}).
-            </>
+      {(strengths.length > 0 || weaknesses.length > 0) && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {strengths.length > 0 && (
+            <div>
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                <FiTrendingUp className="h-3.5 w-3.5 text-emerald-400" /> Punti di forza ({strengths.length})
+              </p>
+              <DeltaList items={strengths} positive />
+            </div>
           )}
-        </p>
-      </div>
-
-      {/* Punti di Forza */}
-      {strengths.length > 0 && (
-        <div className="space-y-2">
-          <h5 className="text-sm font-semibold text-emerald-400 flex items-center gap-2">
-            <span>💪</span> I tuoi punti di forza ({strengths.length})
-          </h5>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {strengths.map(s => (
-              <div key={s.key} className="flex items-center justify-between bg-emerald-500/5 rounded-lg px-3 py-2 border border-emerald-500/20">
-                <span className="text-slate-300">{s.label}</span>
-                <span className="text-emerald-400 font-mono text-sm">
-                  {s.you} vs {s.comp} <span className="text-emerald-300">(+{s.you - s.comp})</span>
-                </span>
-              </div>
-            ))}
-          </div>
+          {weaknesses.length > 0 && (
+            <div>
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                <FiTrendingDown className="h-3.5 w-3.5 text-amber-400" /> Dove il competitor ti supera ({weaknesses.length})
+              </p>
+              <DeltaList items={weaknesses} positive={false} />
+            </div>
+          )}
         </div>
       )}
 
-      {/* Aree di Miglioramento */}
-      {weaknesses.length > 0 && (
-        <div className="space-y-2">
-          <h5 className="text-sm font-semibold text-orange-400 flex items-center gap-2">
-            <span>🎯</span> Aree dove il competitor ti supera ({weaknesses.length})
-          </h5>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {weaknesses.map(w => (
-              <div key={w.key} className="flex items-center justify-between bg-orange-500/5 rounded-lg px-3 py-2 border border-orange-500/20">
-                <span className="text-slate-300">{w.label}</span>
-                <span className="text-orange-400 font-mono text-sm">
-                  {w.you} vs {w.comp} <span className="text-orange-300">(-{w.comp - w.you})</span>
-                </span>
-              </div>
+      {insights.length > 0 && (
+        <div>
+          <SectionLabel>Indicazioni per la strategia</SectionLabel>
+          <ul className="space-y-1.5 text-sm text-ink-muted">
+            {insights.map((text) => (
+              <li key={text} className="flex gap-2">
+                <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-ink-subtle" />
+                {text}
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
-
-      {/* Insight Chiave */}
-      <div className="bg-slate-900/60 rounded-lg p-4 border border-slate-700/30">
-        <h5 className="text-sm font-semibold text-cyan-400 mb-3 flex items-center gap-2">
-          <span>🔍</span> Insight chiave per la strategia
-        </h5>
-        <ul className="space-y-2 text-sm text-slate-400">
-          {biggestGap && (
-            <li className="flex items-start gap-2">
-              <span className="text-orange-400 mt-0.5">▸</span>
-              <span>
-                <strong className="text-slate-200">Priorità massima:</strong> Migliora <strong className="text-orange-300">{biggestGap.label}</strong> — 
-                hai un gap di {biggestGap.comp - biggestGap.you} punti. Questo è il tuo punto più debole rispetto al competitor.
-              </span>
-            </li>
-          )}
-          {biggestAdvantage && (
-            <li className="flex items-start gap-2">
-              <span className="text-emerald-400 mt-0.5">▸</span>
-              <span>
-                <strong className="text-slate-200">Consolida il vantaggio:</strong> In <strong className="text-emerald-300">{biggestAdvantage.label}</strong> hai 
-                +{biggestAdvantage.you - biggestAdvantage.comp} punti di vantaggio — mantieni questa posizione.
-              </span>
-            </li>
-          )}
-          {weaknesses.length === 0 && strengths.length > 0 && (
-            <li className="flex items-start gap-2">
-              <span className="text-emerald-400 mt-0.5">▸</span>
-              <span>
-                <strong className="text-slate-200">Ottima posizione!</strong> Non hai aree critiche — 
-                concentrati sul mantenere i tuoi punti di forza e monitorare il competitor.
-              </span>
-            </li>
-          )}
-          {ranking.winner === "competitor" && overallDiffPercent > 20 && (
-            <li className="flex items-start gap-2">
-              <span className="text-red-400 mt-0.5">▸</span>
-              <span>
-                <strong className="text-slate-200">Gap significativo:</strong> Il competitor ha un vantaggio del {overallDiffPercent}% — 
-                è necessario un piano d&apos;azione strutturato per colmare il divario.
-              </span>
-            </li>
-          )}
-          {ties.length > 0 && (
-            <li className="flex items-start gap-2">
-              <span className="text-blue-400 mt-0.5">▸</span>
-              <span>
-                <strong className="text-slate-200">Aree di parità:</strong> In {ties.map(t => t.label).join(", ")} siete alla pari — 
-                piccoli miglioramenti qui possono fare la differenza.
-              </span>
-            </li>
-          )}
-        </ul>
-      </div>
     </div>
   );
 }
@@ -195,139 +140,61 @@ interface Props {
 }
 
 export function RankingComparison({ ranking, keywordGapCount }: Props) {
-  const [isOpen, setIsOpen] = useState(true);
-
   const myScores = ranking.my_scores ?? {};
   const compScores = ranking.comp_scores ?? {};
 
   const rankingData = [
-    {
-      metric: "Overall",
-      you: ranking.my_overall ?? 0,
-      competitor: ranking.comp_overall ?? 0,
-    },
-    {
-      metric: "Trust signals",
-      you: myScores.authority ?? 0,
-      competitor: compScores.authority ?? 0,
-    },
-    {
-      metric: "Content",
-      you: myScores.content ?? 0,
-      competitor: compScores.content ?? 0,
-    },
-    {
-      metric: "Performance",
-      you: myScores.performance ?? 0,
-      competitor: compScores.performance ?? 0,
-    },
-    {
-      metric: "Technical",
-      you: myScores.technical ?? 0,
-      competitor: compScores.technical ?? 0,
-    },
-    {
-      metric: "Keywords",
-      you: myScores.keyword_coverage ?? 0,
-      competitor: compScores.keyword_coverage ?? 0,
-    },
+    { metric: "Complessivo", you: ranking.my_overall ?? 0, competitor: ranking.comp_overall ?? 0 },
+    ...METRICS.map((m) => ({ metric: m.label, you: myScores[m.key] ?? 0, competitor: compScores[m.key] ?? 0 })),
   ];
 
+  const winnerLabel = ranking.winner === "you" ? "Tu" : ranking.winner === "competitor" ? "Competitor" : "Parità";
+
   return (
-    <section className="rounded-2xl border border-amber-500/40 bg-linear-to-br from-slate-900 via-slate-900 to-amber-950/20 overflow-hidden shadow-xl">
-      {/* Header */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-5 hover:bg-white/5 transition-all duration-300"
-      >
-        <div className="flex items-center gap-4">
-          <span className="text-3xl">🏆</span>
-          <div className="text-left">
-            <h3 className="text-xl font-bold text-amber-400">Ranking Comparison</h3>
-            <p className="text-sm text-slate-500">Confronto punteggi con competitor</p>
-          </div>
+    <CollapsibleCard title="Confronto punteggi" description="Il tuo sito e il competitor, metrica per metrica (0–100)" icon={FiAward}>
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <StatTile label="Il tuo punteggio" value={ranking.my_overall} tone="accent" />
+          <StatTile label="Competitor" value={ranking.comp_overall} tone="info" />
+          <StatTile label="In vantaggio" value={winnerLabel} tone={ranking.winner === "you" ? "success" : ranking.winner === "competitor" ? "warning" : "neutral"} />
+          <StatTile label="Keyword gap" value={keywordGapCount} hint="Keyword del competitor assenti da te" />
         </div>
-        <div className={`w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`}>
-          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
+
+        <div className="h-80 rounded-lg border border-line bg-canvas/40 p-4">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rankingData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
+              <XAxis dataKey="metric" stroke={chart.axis} fontSize={12} tickLine={false} axisLine={{ stroke: chart.grid }} />
+              <YAxis stroke={chart.axis} fontSize={12} tickLine={false} axisLine={false} domain={[0, 100]} />
+              <Tooltip {...chartTooltip} />
+              <Legend wrapperStyle={{ fontSize: 12, color: chart.axis }} />
+              <Bar dataKey="you" fill={chart.you} name="Il tuo sito" radius={[4, 4, 0, 0]} maxBarSize={36} />
+              <Bar dataKey="competitor" fill={chart.competitor} name="Competitor" radius={[4, 4, 0, 0]} maxBarSize={36} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
-      </button>
 
-      {/* Content */}
-      {isOpen && (
-        <div className="p-6 pt-2 border-t border-slate-700/30 space-y-6">
-          {/* Score Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-              <p className="text-xs text-slate-400 font-semibold uppercase tracking-wide">Il Tuo Punteggio</p>
-              <p className="mt-2 text-4xl font-bold text-emerald-400">
-                {ranking.my_overall}
-              </p>
-            </div>
-            <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4">
-              <p className="text-xs text-slate-400 font-semibold uppercase tracking-wide">Competitor</p>
-              <p className="mt-2 text-4xl font-bold text-orange-400">
-                {ranking.comp_overall}
-              </p>
-            </div>
-            <div className="rounded-xl border border-blue-500/40 bg-blue-500/10 p-4">
-              <p className="text-xs text-slate-400 font-semibold uppercase tracking-wide">Vincitore</p>
-              <p className="mt-2 text-2xl font-bold text-blue-400 flex items-center gap-2">
-                <span className="text-3xl">{ranking.winner === "you" ? "🥇" : "🥈"}</span>
-                {ranking.winner === "you" ? "Tu" : "Competitor"}
-              </p>
-            </div>
-            <div className="rounded-xl border border-violet-500/40 bg-violet-500/10 p-4">
-              <p className="text-xs text-slate-400 font-semibold uppercase tracking-wide">Keyword Gap</p>
-              <p className="mt-2 text-4xl font-bold text-violet-400">
-                {keywordGapCount}
-              </p>
-            </div>
-          </div>
-
-          {/* Descrizione esplicativa */}
-          <div className="rounded-xl bg-amber-500/5 border border-amber-500/20 p-4">
-            <div className="flex gap-3">
-              <span className="text-xl">💡</span>
-              <div className="space-y-2 text-sm text-slate-400">
-                <p>
-                  <strong className="text-amber-400">Come leggere questo grafico:</strong> Le barre verdi rappresentano il tuo sito, quelle arancioni il competitor. Più alta è la barra, migliore è il punteggio (0-100).
-                </p>
-                <ul className="list-disc list-inside space-y-1 ml-1">
-                  <li><strong className="text-slate-300">Overall:</strong> Punteggio complessivo che combina tutte le metriche</li>
-                  <li><strong className="text-slate-300">Authority:</strong> Quanto il sito è autorevole (basato su link interni/esterni)</li>
-                  <li><strong className="text-slate-300">Content:</strong> Qualità e quantità dei contenuti testuali</li>
-                  <li><strong className="text-slate-300">Performance:</strong> Velocità di caricamento della pagina</li>
-                  <li><strong className="text-slate-300">Technical:</strong> Aspetti tecnici SEO (canonical, robots.txt, sitemap, HTTPS)</li>
-                  <li><strong className="text-slate-300">Keywords:</strong> Copertura delle parole chiave nel titolo e heading</li>
-                </ul>
+        <details className="rounded-lg border border-line">
+          <summary className="cursor-pointer px-4 py-2.5 text-sm text-ink-muted hover:text-ink">Come leggere le metriche</summary>
+          <dl className="grid gap-x-6 gap-y-2 border-t border-line px-4 py-3 text-sm md:grid-cols-2">
+            {[
+              ["Complessivo", "Media pesata di tutte le metriche"],
+              ["Segnali di fiducia", "HTTPS, dati strutturati, metadati social, canonical, link (senza dati sui backlink)"],
+              ["Contenuti", "Quantità e struttura dei contenuti testuali"],
+              ["Performance", "Velocità di caricamento (PageSpeed)"],
+              ["Tecnica", "Canonical, robots.txt, sitemap, HTTPS"],
+              ["Keyword", "Quanto i termini principali della pagina compaiono in title, meta e heading"],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-ink">{k}</dt>
+                <dd className="text-xs text-ink-muted">{v}</dd>
               </div>
-            </div>
-          </div>
+            ))}
+          </dl>
+        </details>
 
-          {/* Ranking Chart */}
-          <div className="rounded-xl bg-slate-900/60 p-4 h-80 border border-slate-700/30">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rankingData} margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="metric" stroke="#9ca3af" fontSize={12} />
-                <YAxis stroke="#9ca3af" fontSize={12} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: "#1e293b", border: "1px solid #475569", borderRadius: "8px" }}
-                  labelStyle={{ color: "#e2e8f0" }}
-                />
-                <Legend />
-                <Bar dataKey="you" fill="#10b981" name="Il Tuo Sito" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="competitor" fill="#f97316" name="Competitor" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Analisi Interpretativa - Data Analyst Style */}
-          <DataAnalysisInsight ranking={ranking} myScores={myScores} compScores={compScores} />
-        </div>
-      )}
-    </section>
+        <DataAnalysisInsight ranking={ranking} myScores={myScores} compScores={compScores} />
+      </div>
+    </CollapsibleCard>
   );
 }

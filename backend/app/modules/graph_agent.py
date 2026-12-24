@@ -5,7 +5,7 @@ One workflow, exposed as a generator of SSE messages (run_audit_stream).
 run_audit() consumes the same generator and returns the final state, so the
 streaming and non-streaming endpoints can never drift apart.
 
-Steps: fetch → on-page + security + technical → sitemap → performance → score
+Steps: fetch → on-page + security + technical → sitemap → performance → authority → score
 → competitors → AI fixes → AI report → store in RAG.
 """
 
@@ -16,15 +16,12 @@ from typing import Any, Dict, Iterator
 
 from app.core.llm_factory import invoke_text
 from app.modules.competitor.lighthouse_client import run_performance_engine
-from app.modules.graph_tools import (
-    analyze_competitors_pure,
-    analyze_security_pure,
-    generate_fixes_pure,
-)
+from app.modules.authority_engine import run_authority_engine
+from app.modules.graph_tools import analyze_competitors_pure, generate_fixes_pure
 from app.modules.scraper import smart_scrape_url
-from app.modules.seo_detection_unified import detect_seo_issues_unified
+from app.modules.seo_audit import analyze_page
 from app.modules.seo_rules import compute_seo_score
-from app.modules.seo_technical import analyze_sitemap, run_technical_checks
+from app.modules.seo_technical import analyze_sitemap
 from app.utils.sse import sse
 
 logger = logging.getLogger(__name__)
@@ -82,18 +79,16 @@ class GraphAuditOrchestrator:
             yield sse("scrape", scraped)
 
             # 2) ANALYZE: on-page + security + technical
-            yield self._log("analyze", "Analisi issues, sicurezza e check tecnici", "detect_seo_issues_unified")
-            issues = detect_seo_issues_unified(scraped)
-            issues.extend(analyze_security_pure(html, url))
-            technical = run_technical_checks(scraped, url)
-            issues.extend(technical["technical_errors"])
+            yield self._log("analyze", "Analisi issues, sicurezza e check tecnici", "analyze_page")
+            onpage_issues, technical = analyze_page(scraped, html, url)
+            issues = technical["technical_errors"] + onpage_issues
             flags = technical["technical_flags"]
             scraped["sitemap_url"] = flags.get("sitemap_url")
             self.state["issues"] = issues
             self.state["technical"] = technical
             yield sse("technical", technical)
             yield sse("onpage_errors", issues)
-            yield self._log("analyze", f"Trovati {len(issues)} problemi", "detect_seo_issues_unified", status="done")
+            yield self._log("analyze", f"Trovati {len(issues)} problemi", "analyze_page", status="done")
 
             # 3) SITEMAP
             if flags.get("sitemap_url"):
@@ -110,7 +105,15 @@ class GraphAuditOrchestrator:
             performance = run_performance_engine(url)
             self.state["performance"] = performance
             yield sse("performance", performance)
-            yield self._log("performance", "Performance completata", "run_performance_engine", status="done")
+            if performance.get("performance_score") is None:
+                yield self._log("performance", performance.get("error") or "Performance non disponibile", "run_performance_engine", status="error")
+            else:
+                yield self._log("performance", "Performance completata", "run_performance_engine", status="done")
+
+            # 4b) AUTHORITY (trust signals, same engine as quick and full scan)
+            authority = run_authority_engine(scraped, None)
+            self.state["authority"] = authority
+            yield sse("authority", authority)
 
             # 5) SCORE (same engine as quick and full scan)
             score_details = compute_seo_score(issues, performance_score=performance.get("performance_score"))
@@ -158,6 +161,7 @@ class GraphAuditOrchestrator:
                     seo_score=score_details,
                     technical=technical,
                     performance=performance,
+                    authority=authority,
                     ai_autofix=json.dumps(self.state["fixes"], ensure_ascii=False)[:3000],
                     ai_roadmap=report_content[:3000] if report_content else None,
                 )
@@ -178,6 +182,7 @@ class GraphAuditOrchestrator:
                 "sitemap_analysis": self.state.get("sitemap_analysis"),
                 "technical_data": technical,
                 "performance_data": performance,
+                "authority_data": authority,
             }
             if stored_scan_id:
                 done_payload["scan_id"] = stored_scan_id
@@ -199,7 +204,7 @@ class GraphAuditOrchestrator:
         score = self.state.get("seo_score", 0)
         url = self.state.get("url")
         
-        security_issues = [i for i in issues if i.get("category") == "security"]
+        security_issues = [i for i in issues if i.get("id") == "security_leak"]
         api_key_status = f"❌ ATTENZIONE: Rilevate {len(security_issues)} chiavi esposte." if security_issues else "✅ Nessuna API Key esposta."
         headings_data = data.get('headings', {})
         h1_count = len(headings_data.get('h1', [])) if isinstance(headings_data, dict) else 0

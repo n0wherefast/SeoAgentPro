@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import type { ReactNode } from "react";
+import { FiFileText } from "react-icons/fi";
+import { SEO_RULES, pageWordCount } from "@/lib/seoRules";
+import { Badge, CollapsibleCard, Dot, SectionLabel, StatTile, cn, scoreTone, type Tone } from "../ui";
 
 interface ScrapeData {
   url?: string;
@@ -47,405 +50,275 @@ interface Props {
   performance?: Record<string, any> | null;
 }
 
-export function ScrapingSection({ data, technical, performance }: Props) {
-  const [isOpen, setIsOpen] = useState(true);
-  // removed raw JSON toggle; we display only summarized backend info
+type Level = "good" | "warning" | "bad" | "neutral";
+const LEVEL_TONE: Record<Level, Tone> = { good: "success", warning: "warning", bad: "danger", neutral: "neutral" };
 
-  const getSeverityClass = (level: "good" | "warning" | "bad" | "neutral") => {
-    switch (level) {
-      case "good":
-        return { bg: "bg-emerald-500/10", border: "border-emerald-500/30", text: "text-emerald-400" };
-      case "warning":
-        return { bg: "bg-amber-500/10", border: "border-amber-500/30", text: "text-amber-400" };
-      case "bad":
-        return { bg: "bg-red-500/10", border: "border-red-500/30", text: "text-red-400" };
-      case "neutral":
-        return { bg: "bg-slate-800/30", border: "border-slate-700/30", text: "text-slate-400" };
-    }
-    // fallback
-    return { bg: "bg-slate-800/50", border: "border-slate-700/50", text: "text-slate-400" };
-  };
+/** Fields already shown in detail above, plus raw/internal fields. */
+const SUMMARY_SKIP = new Set([
+  "headings", "paragraphs", "links", "images", "title", "meta_description", "url", "favicon", "robots", "keywords",
+  "tech_stack", "compression", "twitter_card", "social_tags", "images_count", "missing_alt_count", "links_internal",
+  "links_external", "scripts_count", "page_size_kb", "has_https", "text_sample",
+  "html_content", "raw_html", "body_html", "page_source", "scraper_used", "content",
+]);
 
-  // Calcola statistiche
-  const wordCount = data.paragraphs 
-    ? data.paragraphs.join(" ").split(/\s+/).filter(w => w.length > 0).length 
-    : 0;
-  
-  const titleLength = data.title?.length || 0;
-  const descLength = data.meta_description?.length || 0;
-  const isTitleOptimal = titleLength >= 30 && titleLength <= 60;
-  const isDescOptimal = descLength >= 120 && descLength <= 160;
-
-  const totalHeadings = data.headings 
-    ? Object.values(data.headings).reduce((sum, arr) => sum + (arr?.length || 0), 0)
-    : 0;
-  const h1Count = data.headings?.h1?.length || 0;
-
-  // Backend-provided optional fields (prefer `technical` and `performance` when available)
-  const canonical = (technical && technical.canonical) ?? data.canonical ?? data.canonical_url ?? null;
-  const robotsFound = (technical && technical.robots_txt_found) ?? data.robots_txt_found ?? data.robots_found ?? null;
-  const sitemapFound = (technical && typeof technical.sitemap_found !== "undefined" ? technical.sitemap_found : (typeof data.sitemap_found !== "undefined" ? data.sitemap_found : null));
-  const https = (technical && technical.https) ?? data.https ?? null;
-  const perfScore = (performance && (performance.performance_score ?? performance.score)) ?? (data.performance_score ?? data.perf_score ?? null);
-  const structured = (technical && typeof technical.structured_data_present !== "undefined" ? technical.structured_data_present : (typeof data.structured_data_present !== "undefined" ? data.structured_data_present : null));
-  const htmlLang = typeof data.html_lang !== "undefined" ? data.html_lang : null;
-
-  const canonicalSeverity = canonical ? "good" : "warning";
-  const robotsSeverity = robotsFound ? "good" : "warning";
-  const sitemapSeverity = sitemapFound === true ? "good" : sitemapFound === false ? "warning" : "neutral";
-  const httpsSeverity = https ? "good" : "bad";
-  const structuredSeverity = structured ? "good" : "warning";
-  const langSeverity = htmlLang ? "good" : "warning";
-  const perfSeverity = perfScore === null ? "warning" : perfScore >= 80 ? "good" : perfScore >= 50 ? "warning" : "bad";
-
+function CheckTile({ label, value, level }: { label: string; value: ReactNode; level: Level }) {
+  const tone = LEVEL_TONE[level];
   return (
-    <section className="rounded-2xl border border-purple-500/40 bg-linear-to-br from-slate-900 via-slate-900 to-purple-950/20 overflow-hidden shadow-xl">
-      {/* Header */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-5 hover:bg-white/5 transition-all duration-300"
-      >
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-linear-to-br from-purple-500 to-violet-600 flex items-center justify-center shadow-lg">
-            <span className="text-3xl">🕷️</span>
-          </div>
-          <div className="text-left">
-            <h3 className="text-xl font-bold text-purple-400">Dati Estratti dal Sito</h3>
-            <p className="text-sm text-slate-500">Contenuti, struttura e risorse della pagina</p>
-          </div>
-        </div>
-        <div className={`w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`}>
-          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-      </button>
-
-      {/* Content */}
-      {isOpen && (
-        <div className="p-6 pt-2 border-t border-slate-700/30 space-y-6">
-          {/* Meta Robots e Keywords */}
-          <div className="flex flex-wrap gap-3 mb-2">
-            {data.robots && (
-              <span className="inline-block bg-slate-800 border border-slate-600 text-xs text-slate-300 px-3 py-1 rounded-full">robots: {data.robots}</span>
-            )}
-            {data.keywords && (
-              <span className="inline-block bg-slate-800 border border-slate-600 text-xs text-slate-300 px-3 py-1 rounded-full">keywords: {data.keywords}</span>
-            )}
-            {data.tech_stack && (
-              <span className="inline-block bg-blue-900 border border-blue-700 text-xs text-blue-300 px-3 py-1 rounded-full">Stack: {data.tech_stack}</span>
-            )}
-            {data.compression && (
-              <span className="inline-block bg-green-900 border border-green-700 text-xs text-green-300 px-3 py-1 rounded-full">Compressione: attiva</span>
-            )}
-            {data.twitter_card && Object.keys(data.twitter_card).length > 0 && (
-              <span className="inline-block bg-sky-900 border border-sky-700 text-xs text-sky-300 px-3 py-1 rounded-full">Twitter Card</span>
-            )}
-            {data.social_tags && Object.keys(data.social_tags).length > 0 && (
-              <span className="inline-block bg-indigo-900 border border-indigo-700 text-xs text-indigo-300 px-3 py-1 rounded-full">Open Graph</span>
-            )}
-          </div>
-
-          {/* Statistiche immagini, link, script, peso pagina */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
-            <div className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-3 text-center">
-              <p className="text-lg font-bold text-purple-300">{data.images_count ?? 0}</p>
-              <p className="text-xs text-slate-400 mt-1">Immagini</p>
-              <p className="text-xs mt-1 text-amber-400">{(data.missing_alt_count ?? 0) > 0 ? `${data.missing_alt_count} senza ALT` : 'Tutte con ALT'}</p>
-            </div>
-            <div className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-3 text-center">
-              <p className="text-lg font-bold text-cyan-300">{data.links_internal ?? 0}</p>
-              <p className="text-xs text-slate-400 mt-1">Link Interni</p>
-            </div>
-            <div className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-3 text-center">
-              <p className="text-lg font-bold text-indigo-300">{data.links_external ?? 0}</p>
-              <p className="text-xs text-slate-400 mt-1">Link Esterni</p>
-            </div>
-            <div className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-3 text-center">
-              <p className="text-lg font-bold text-pink-300">{data.scripts_count ?? 0}</p>
-              <p className="text-xs text-slate-400 mt-1">Script</p>
-              <p className="text-xs mt-1 text-slate-500">{data.page_size_kb ? `${Math.round(data.page_size_kb)} KB` : '-'}</p>
-            </div>
-          </div>
-
-          {/* Lista dettagliata dei link estratti */}
-          {Array.isArray(data.links) && data.links.length > 0 && (
-            <div className="mt-6">
-              <h4 className="text-base font-bold text-cyan-300 mb-2">🔗 Link Estratti ({data.links.length})</h4>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-xs border border-slate-700 bg-slate-900/60 rounded-xl">
-                  <thead>
-                    <tr className="bg-slate-800/80">
-                      <th className="p-2 text-left text-slate-300 font-semibold">URL</th>
-                      <th className="p-2 text-left text-slate-300 font-semibold">Testo</th>
-                      <th className="p-2 text-left text-slate-300 font-semibold">Tipo</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.links.slice(0, 30).map((l: any, i: number) => (
-                      <tr key={i} className="border-b border-slate-800 last:border-b-0">
-                        <td className="p-2 break-all text-cyan-300"><a href={l.href} target="_blank" rel="noopener noreferrer">{l.href}</a></td>
-                        <td className="p-2 text-slate-200">{l.text || <span className="text-slate-500 italic">(senza testo)</span>}</td>
-                        <td className="p-2 text-xs">
-                          {l.is_external ? <span className="text-indigo-400">Ester.</span> : <span className="text-emerald-400">Interno</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {data.links.length > 30 && (
-                  <div className="text-xs text-slate-400 mt-2">...solo i primi 30 link mostrati</div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Estratto testo campione (collapsible) */}
-          {data.text_sample && (
-            <details className="mt-6">
-              <summary className="cursor-pointer text-xs text-purple-300 underline">Mostra estratto testo campione</summary>
-              <div className="bg-slate-900/60 border border-slate-700 rounded p-3 mt-2 text-xs text-slate-200 whitespace-pre-line max-h-60 overflow-y-auto">
-                {data.text_sample}
-              </div>
-            </details>
-          )}
-          {/* Info Banner */}
-          <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-4 flex items-start gap-4">
-            <span className="text-2xl">📋</span>
-            <div>
-              <p className="text-sm text-purple-200 leading-relaxed">
-                Questi sono i dati che i motori di ricerca &quot;vedono&quot; quando analizzano la tua pagina.
-                <strong className="text-purple-300"> Titolo, descrizione e struttura dei contenuti</strong> influenzano direttamente il tuo posizionamento.
-              </p>
-            </div>
-          </div>
-
-          {/* Backend data */}
-          <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3">
-            {(() => {
-              const c = getSeverityClass(canonicalSeverity as any);
-              return (
-                <div key="canonical" className={`rounded-xl p-3 text-center border ${c.bg} ${c.border}`}>
-                  <p className={`text-sm font-semibold ${c.text}`}>{canonical ? "Presente" : "Assente"}</p>
-                  <p className="text-xs text-slate-400 mt-1">Canonical</p>
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const c = getSeverityClass(robotsSeverity as any);
-              return (
-                <div key="robots" className={`rounded-xl p-3 text-center border ${c.bg} ${c.border}`}>
-                  <p className={`text-sm font-semibold ${c.text}`}>{robotsFound ? "Sì" : "No"}</p>
-                  <p className="text-xs text-slate-400 mt-1">Robots.txt</p>
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const c = getSeverityClass(sitemapSeverity as any);
-              const label = sitemapFound === true ? "Sì" : (sitemapFound === false ? "No" : "-");
-              return (
-                <div key="sitemap" className={`rounded-xl p-3 text-center border ${c.bg} ${c.border}`}>
-                  <p className={`text-sm font-semibold ${c.text}`}>{label}</p>
-                  <p className="text-xs text-slate-400 mt-1">Sitemap</p>
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const c = getSeverityClass(httpsSeverity as any);
-              return (
-                <div key="https" className={`rounded-xl p-3 text-center border ${c.bg} ${c.border}`}>
-                  <p className={`text-sm font-semibold ${c.text}`}>{https ? "HTTPS" : "HTTP"}</p>
-                  <p className="text-xs text-slate-400 mt-1">Protocollo</p>
-                </div>
-              );
-            })()}
-          </div>
-
-          <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-3">
-            {(() => {
-              const c = getSeverityClass(perfSeverity as any);
-              return (
-                <div key="perf" className={`rounded-xl p-3 text-center border ${c.bg} ${c.border}`}>
-                  <p className={`text-sm font-semibold ${c.text}`}>{perfScore !== null ? `${perfScore}` : "-"}</p>
-                  <p className="text-xs text-slate-400 mt-1">Performance</p>
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const c = getSeverityClass(structuredSeverity as any);
-              return (
-                <div key="structured" className={`rounded-xl p-3 text-center border ${c.bg} ${c.border}`}>
-                  <p className={`text-sm font-semibold ${c.text}`}>{structured ? "Sì" : "No"}</p>
-                  <p className="text-xs text-slate-400 mt-1">Structured Data</p>
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const c = getSeverityClass(langSeverity as any);
-              return (
-                <div key="lang" className={`rounded-xl p-3 text-center border ${c.bg} ${c.border}`}>
-                  <p className={`text-sm font-semibold ${c.text}`}>{htmlLang ?? "-"}</p>
-                  <p className="text-xs text-slate-400 mt-1">Lang</p>
-                </div>
-              );
-            })()}
-          </div>
-          {/* Quick Stats Cards */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-4 text-center">
-              <p className="text-3xl font-bold text-purple-400">{wordCount}</p>
-              <p className="text-xs text-slate-400 mt-1">Parole</p>
-              <p className={`text-xs mt-1 ${wordCount >= 300 ? "text-emerald-400" : "text-amber-400"}`}>
-                {wordCount >= 300 ? "✅ Buono" : "⚠️ Poche"}
-              </p>
-            </div>
-            <div className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-4 text-center">
-              <p className="text-3xl font-bold text-blue-400">{totalHeadings}</p>
-              <p className="text-xs text-slate-400 mt-1">Headings</p>
-              <p className={`text-xs mt-1 ${h1Count === 1 ? "text-emerald-400" : "text-amber-400"}`}>
-                {h1Count === 1 ? "✅ H1 OK" : h1Count === 0 ? "❌ No H1" : "⚠️ Multi H1"}
-              </p>
-            </div>
-            <div className="rounded-xl bg-slate-800/50 border border-slate-700/50 p-4 text-center">
-              <p className="text-3xl font-bold text-emerald-400">{data.paragraphs?.length || 0}</p>
-              <p className="text-xs text-slate-400 mt-1">Paragrafi</p>
-              <p className="text-xs mt-1 text-slate-500">Blocchi testo</p>
-            </div>
-          </div>
-
-          {/* URL e Title */}
-          <div className="grid md:grid-cols-2 gap-4">
-            <div className="rounded-xl bg-slate-800/30 border border-slate-700/50 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">🔗 URL</p>
-              </div>
-              <p className="text-sm text-slate-200 break-all font-mono bg-slate-900/50 p-2 rounded">{data.url || "—"}</p>
-            </div>
-            <div className="rounded-xl bg-slate-800/30 border border-slate-700/50 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">📌 Title Tag</p>
-                <span className={`text-xs px-2 py-0.5 rounded ${isTitleOptimal ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"}`}>
-                  {titleLength} caratteri
-                </span>
-              </div>
-              <p className="text-sm text-slate-200">{data.title || <span className="text-red-400">❌ Mancante</span>}</p>
-              {!isTitleOptimal && titleLength > 0 && (
-                <p className="text-xs text-amber-400 mt-2">
-                  💡 {titleLength < 30 ? "Troppo corto (min 30 caratteri)" : "Troppo lungo (max 60 caratteri)"}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Meta Description */}
-          <div className="rounded-xl bg-slate-800/30 border border-slate-700/50 p-4">
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">📝 Meta Description</p>
-              {data.meta_description && (
-                <span className={`text-xs px-2 py-0.5 rounded ${isDescOptimal ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"}`}>
-                  {descLength} caratteri
-                </span>
-              )}
-            </div>
-            {data.meta_description ? (
-              <>
-                <p className="text-sm text-slate-200 leading-relaxed">{data.meta_description}</p>
-                {!isDescOptimal && (
-                  <p className="text-xs text-amber-400 mt-2">
-                    💡 {descLength < 120 ? "Troppo corta (min 120 caratteri)" : "Troppo lunga (max 160 caratteri)"}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-red-400">❌ Meta description mancante — Importante per il CTR nei risultati di ricerca!</p>
-            )}
-          </div>
-
-          {/* Headings Structure */}
-          {data.headings && totalHeadings > 0 && (
-            <div className="rounded-xl bg-slate-800/30 border border-slate-700/50 p-4">
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">🏗️ Struttura Headings</p>
-              <div className="grid md:grid-cols-3 gap-3">
-                {(["h1", "h2", "h3"] as const).map((tag) => {
-                  const values = data.headings?.[tag] || [];
-                  const tagColors: Record<string, string> = {
-                    h1: "text-purple-400 bg-purple-500/10 border-purple-500/30",
-                    h2: "text-blue-400 bg-blue-500/10 border-blue-500/30",
-                    h3: "text-cyan-400 bg-cyan-500/10 border-cyan-500/30",
-                  };
-                  return (
-                    <div key={tag} className={`rounded-lg border p-3 ${tagColors[tag]}`}>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="font-bold uppercase">{tag}</span>
-                        <span className="text-xs bg-slate-900/50 px-2 py-0.5 rounded">{values.length}</span>
-                      </div>
-                      {values.length > 0 ? (
-                        <ul className="space-y-1 text-xs text-slate-300">
-                          {values.slice(0, 3).map((h, i) => (
-                            <li key={i} className="truncate">• {h}</li>
-                          ))}
-                          {values.length > 3 && (
-                            <li className="text-slate-500 italic">+{values.length - 3} altri...</li>
-                          )}
-                        </ul>
-                      ) : (
-                        <p className="text-xs text-slate-500">Nessun {tag.toUpperCase()}</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {/* Summary Table for All Fields */}
-      {isOpen && (
-        <div className="mt-8">
-          <h4 className="text-base font-bold text-purple-300 mb-2">🗂️ Riepilogo Completo Dati Estratti</h4>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-xs border border-slate-700 bg-slate-900/60 rounded-xl">
-              <tbody>
-                {Object.entries(data).map(([key, value]) => {
-                  // Skip fields already shown in detail above + raw/internal fields
-                  const skip = [
-                    "headings", "paragraphs", "links", "images", "title", "meta_description", "url", "favicon", "robots", "keywords", "tech_stack", "compression", "twitter_card", "social_tags", "images_count", "missing_alt_count", "links_internal", "links_external", "scripts_count", "page_size_kb", "has_https", "text_sample",
-                    "html_content", "raw_html", "body_html", "page_source", "scraper_used", "content"
-                  ];
-                  if (skip.includes(key)) return null;
-                  let displayValue = value;
-                  if (typeof value === "string" && value.length > 500) {
-                    // Truncate very long strings (e.g. stray HTML fragments)
-                    displayValue = value.slice(0, 500) + "…";
-                  }
-                  if (typeof value === "object" && value !== null) {
-                    const jsonStr = JSON.stringify(value, null, 2);
-                    displayValue = jsonStr.length > 500 ? jsonStr.slice(0, 500) + "…" : jsonStr;
-                  }
-                  if (typeof value === "boolean") {
-                    displayValue = value ? "Sì" : "No";
-                  }
-                  if (value === null || typeof value === "undefined") {
-                    displayValue = <span className="text-slate-500 italic">(n/d)</span>;
-                  }
-                  return (
-                    <tr key={key} className="border-b border-slate-800 last:border-b-0">
-                      <td className="p-2 font-semibold text-purple-200 whitespace-nowrap">{key}</td>
-                      <td className="p-2 text-slate-200 break-all">{displayValue}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </section>
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-raised/40 px-3 py-2.5">
+      <span className="text-xs text-ink-muted">{label}</span>
+      <span className="flex items-center gap-1.5 text-sm font-medium text-ink">
+        <Dot tone={tone} />
+        {value}
+      </span>
+    </div>
   );
 }
 
+function MetaBlock({ label, length, ok, children }: { label: string; length?: number; ok?: boolean; children: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-line bg-raised/40 p-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-ink-muted">{label}</p>
+        {typeof length === "number" && length > 0 && <Badge tone={ok ? "success" : "warning"}>{length} caratteri</Badge>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function formatSummaryValue(value: unknown): ReactNode {
+  if (value === null || typeof value === "undefined") return <span className="italic text-ink-subtle">n/d</span>;
+  if (typeof value === "boolean") return value ? "Sì" : "No";
+  if (typeof value === "object") {
+    const json = JSON.stringify(value, null, 2);
+    return json.length > 500 ? json.slice(0, 500) + "…" : json;
+  }
+  const str = String(value);
+  return str.length > 500 ? str.slice(0, 500) + "…" : str;
+}
+
+export function ScrapingSection({ data, technical, performance }: Props) {
+  const wordCount = pageWordCount(data);
+  const { titleMin, titleMax, descriptionMin, descriptionMax, minWords } = SEO_RULES;
+
+  const titleLength = data.title?.length || 0;
+  const descLength = data.meta_description?.length || 0;
+  const isTitleOptimal = titleLength >= titleMin && titleLength <= titleMax;
+  const isDescOptimal = descLength >= descriptionMin && descLength <= descriptionMax;
+
+  const totalHeadings = data.headings ? Object.values(data.headings).reduce((sum, arr) => sum + (arr?.length || 0), 0) : 0;
+  const h1Count = data.headings?.h1?.length || 0;
+
+  // Prefer the dedicated technical / performance payloads when available
+  const canonical = technical?.canonical ?? data.canonical ?? data.canonical_url ?? null;
+  const robotsFound = technical?.robots_txt_found ?? data.robots_txt_found ?? data.robots_found ?? null;
+  const sitemapFound =
+    technical && typeof technical.sitemap_found !== "undefined" ? technical.sitemap_found : data.sitemap_found ?? null;
+  const https = technical?.https ?? data.https ?? null;
+  const perfScore: number | null = performance?.performance_score ?? performance?.score ?? data.performance_score ?? data.perf_score ?? null;
+  const structured =
+    technical && typeof technical.structured_data_present !== "undefined"
+      ? technical.structured_data_present
+      : data.structured_data_present ?? null;
+  const htmlLang = data.html_lang ?? null;
+
+  const perfLevel: Level = perfScore === null ? "warning" : scoreTone(perfScore) === "success" ? "good" : scoreTone(perfScore) === "warning" ? "warning" : "bad";
+  const missingAlt = data.missing_alt_count ?? 0;
+
+  const tags: Array<{ label: string; tone: Tone }> = [];
+  if (data.tech_stack) tags.push({ label: `Stack: ${data.tech_stack}`, tone: "info" });
+  if (data.compression) tags.push({ label: "Compressione attiva", tone: "success" });
+  if (data.social_tags && Object.keys(data.social_tags).length > 0) tags.push({ label: "Open Graph", tone: "neutral" });
+  if (data.twitter_card && Object.keys(data.twitter_card).length > 0) tags.push({ label: "Twitter Card", tone: "neutral" });
+  if (data.robots) tags.push({ label: `robots: ${data.robots}`, tone: "neutral" });
+  if (data.keywords) tags.push({ label: `keywords: ${data.keywords}`, tone: "neutral" });
+
+  const summaryRows = Object.entries(data).filter(([key]) => !SUMMARY_SKIP.has(key));
+
+  return (
+    <CollapsibleCard
+      title="Dati estratti dalla pagina"
+      description="Ciò che i motori di ricerca leggono: metadati, struttura, contenuti e risorse"
+      icon={FiFileText}
+    >
+      <div className="space-y-6">
+        {/* Metadata */}
+        <div className="grid gap-3 md:grid-cols-2">
+          <MetaBlock label="URL">
+            <p className="break-all font-mono text-sm text-ink">{data.url || "–"}</p>
+          </MetaBlock>
+          <MetaBlock label="Title tag" length={titleLength} ok={isTitleOptimal}>
+            {data.title ? <p className="text-sm text-ink">{data.title}</p> : <p className="text-sm text-rose-300">Mancante</p>}
+            {!isTitleOptimal && titleLength > 0 && (
+              <p className="mt-2 text-xs text-amber-300">
+                {titleLength < titleMin ? `Troppo corto: almeno ${titleMin} caratteri` : `Troppo lungo: massimo ${titleMax} caratteri`}
+              </p>
+            )}
+          </MetaBlock>
+        </div>
+        <MetaBlock label="Meta description" length={descLength} ok={isDescOptimal}>
+          {data.meta_description ? (
+            <>
+              <p className="text-sm leading-relaxed text-ink">{data.meta_description}</p>
+              {!isDescOptimal && (
+                <p className="mt-2 text-xs text-amber-300">
+                  {descLength < descriptionMin ? `Troppo corta: almeno ${descriptionMin} caratteri` : `Troppo lunga: massimo ${descriptionMax} caratteri`}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-rose-300">Mancante: è importante per il CTR nei risultati di ricerca.</p>
+          )}
+        </MetaBlock>
+
+        {tags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {tags.map((t) => (
+              <Badge key={t.label} tone={t.tone} className="max-w-full truncate">
+                {t.label}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {/* Content and resources */}
+        <div>
+          <SectionLabel>Contenuti e risorse</SectionLabel>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <StatTile label="Parole" value={wordCount} tone={wordCount >= minWords ? "neutral" : "warning"} hint={wordCount >= minWords ? "Quantità adeguata" : "Contenuto scarso"} />
+            <StatTile
+              label="Heading"
+              value={totalHeadings}
+              hint={h1Count === 1 ? "Un solo H1" : h1Count === 0 ? "Nessun H1" : `${h1Count} H1`}
+              tone={h1Count === 1 ? "neutral" : "warning"}
+            />
+            <StatTile label="Paragrafi" value={data.paragraphs?.length || 0} />
+            <StatTile
+              label="Immagini"
+              value={data.images_count ?? 0}
+              hint={missingAlt > 0 ? `${missingAlt} senza ALT` : "Tutte con ALT"}
+              tone={missingAlt > 0 ? "warning" : "neutral"}
+            />
+            <StatTile label="Link interni" value={data.links_internal ?? 0} />
+            <StatTile label="Link esterni" value={data.links_external ?? 0} />
+            <StatTile label="Script" value={data.scripts_count ?? 0} />
+            <StatTile label="Peso pagina" value={data.page_size_kb ? `${Math.round(data.page_size_kb)} KB` : "–"} />
+          </div>
+        </div>
+
+        {/* Key checks */}
+        <div>
+          <SectionLabel>Controlli principali</SectionLabel>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <CheckTile label="Protocollo" value={https ? "HTTPS" : "HTTP"} level={https ? "good" : "bad"} />
+            <CheckTile label="Canonical" value={canonical ? "Presente" : "Assente"} level={canonical ? "good" : "warning"} />
+            <CheckTile label="robots.txt" value={robotsFound ? "Sì" : "No"} level={robotsFound ? "good" : "warning"} />
+            <CheckTile
+              label="Sitemap"
+              value={sitemapFound === true ? "Sì" : sitemapFound === false ? "No" : "–"}
+              level={sitemapFound === true ? "good" : sitemapFound === false ? "warning" : "neutral"}
+            />
+            <CheckTile label="Dati strutturati" value={structured ? "Sì" : "No"} level={structured ? "good" : "warning"} />
+            <CheckTile label="Lingua (lang)" value={htmlLang ?? "–"} level={htmlLang ? "good" : "warning"} />
+            <CheckTile label="Performance" value={perfScore !== null ? perfScore : "–"} level={perfLevel} />
+          </div>
+        </div>
+
+        {/* Headings */}
+        {data.headings && totalHeadings > 0 && (
+          <div>
+            <SectionLabel>Struttura heading</SectionLabel>
+            <div className="grid gap-3 md:grid-cols-3">
+              {(["h1", "h2", "h3"] as const).map((tag) => {
+                const values = data.headings?.[tag] || [];
+                return (
+                  <div key={tag} className="rounded-lg border border-line bg-raised/40 p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="font-mono text-xs font-semibold uppercase text-ink">{tag}</span>
+                      <Badge>{values.length}</Badge>
+                    </div>
+                    {values.length > 0 ? (
+                      <ul className="space-y-1 text-xs text-ink-muted">
+                        {values.slice(0, 3).map((h, i) => (
+                          <li key={i} className="truncate">
+                            {h}
+                          </li>
+                        ))}
+                        {values.length > 3 && <li className="text-ink-subtle">+{values.length - 3} altri</li>}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-ink-subtle">Nessun {tag.toUpperCase()}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Links */}
+        {Array.isArray(data.links) && data.links.length > 0 && (
+          <details className="group rounded-lg border border-line">
+            <summary className="cursor-pointer px-4 py-2.5 text-sm text-ink-muted hover:text-ink">
+              Link estratti ({data.links.length})
+            </summary>
+            <div className="overflow-x-auto border-t border-line">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-raised/60 text-ink-muted">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">URL</th>
+                    <th className="px-3 py-2 font-medium">Testo</th>
+                    <th className="px-3 py-2 font-medium">Tipo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.links.slice(0, 30).map((l, i) => (
+                    <tr key={i} className="border-t border-line">
+                      <td className="break-all px-3 py-2 font-mono text-ink-muted">
+                        <a href={l.href} target="_blank" rel="noopener noreferrer" className="hover:text-accent">
+                          {l.href}
+                        </a>
+                      </td>
+                      <td className="px-3 py-2 text-ink">{l.text || <span className="italic text-ink-subtle">senza testo</span>}</td>
+                      <td className="px-3 py-2">
+                        <Badge tone={l.is_external ? "info" : "neutral"}>{l.is_external ? "Esterno" : "Interno"}</Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {data.links.length > 30 && <p className="border-t border-line px-3 py-2 text-xs text-ink-subtle">Mostrati i primi 30 link</p>}
+            </div>
+          </details>
+        )}
+
+        {data.text_sample && (
+          <details className="rounded-lg border border-line">
+            <summary className="cursor-pointer px-4 py-2.5 text-sm text-ink-muted hover:text-ink">Estratto del testo</summary>
+            <div className="max-h-60 overflow-y-auto whitespace-pre-line border-t border-line px-4 py-3 text-xs leading-relaxed text-ink-muted">
+              {data.text_sample}
+            </div>
+          </details>
+        )}
+
+        {summaryRows.length > 0 && (
+          <details className="rounded-lg border border-line">
+            <summary className="cursor-pointer px-4 py-2.5 text-sm text-ink-muted hover:text-ink">Tutti i campi estratti</summary>
+            <div className="overflow-x-auto border-t border-line">
+              <table className="w-full text-left text-xs">
+                <tbody>
+                  {summaryRows.map(([key, value]) => (
+                    <tr key={key} className={cn("border-t border-line first:border-t-0")}>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-ink-muted">{key}</td>
+                      <td className="break-all px-3 py-2 text-ink">{formatSummaryValue(value)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
+      </div>
+    </CollapsibleCard>
+  );
+}

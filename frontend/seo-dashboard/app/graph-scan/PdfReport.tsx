@@ -1,6 +1,7 @@
 "use client";
 
 import React, { forwardRef } from "react";
+import { linkCounts, pageWordCount } from "@/lib/seoRules";
 import { parseMarkdownToInline, priorityBg, scoreColor, scoreLabel } from "./pdfReportMarkdown";
 
 /* ------------------------------------------------------------------ */
@@ -131,9 +132,9 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
             { label: "Score", value: `${seoScore}/100`, color: scoreColor(seoScore) },
             { label: "Problemi", value: String(issues.length), color: issues.length > 10 ? "#dc2626" : issues.length > 5 ? "#d97706" : "#16a34a" },
             { label: "Fix", value: String(fixes.length), color: "#0284c7" },
-            { label: "HTTPS", value: seoData.has_https ? "✅" : "❌", color: seoData.has_https ? "#16a34a" : "#dc2626" },
+            { label: "HTTPS", value: seoData.has_https ? "Sì" : "No", color: seoData.has_https ? "#16a34a" : "#dc2626" },
             { label: "Pagina", value: seoData.page_size_kb ? `${Math.round(seoData.page_size_kb)} KB` : "N/D", color: "#6b7280" },
-            { label: "Parole", value: String(seoData.word_count ?? "N/D"), color: "#6b7280" },
+            { label: "Parole", value: String(pageWordCount(seoData)), color: "#6b7280" },
           ].map((kpi, i) => (
             <div key={i} style={{ flex: 1, textAlign: "center", padding: "10px 6px", borderRight: i < 5 ? "1px solid #e5e7eb" : "none" }}>
               <div style={{ fontSize: "14pt", fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
@@ -146,7 +147,7 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
         {hasReport && (
           <div style={{ padding: "22px 36px 10px 36px" }}>
             <h2 style={{ fontSize: "14pt", fontWeight: 700, color: "#0f172a", borderBottom: "3px solid #0ea5e9", paddingBottom: "6px", marginBottom: "14px", marginTop: 0 }}>
-              📋 Report AI
+              Report AI
             </h2>
             {reportSections}
           </div>
@@ -156,7 +157,7 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
         {issues.length > 0 && (
           <div style={{ padding: "16px 36px 10px 36px", pageBreakInside: "avoid" }}>
             <h2 style={{ fontSize: "13pt", fontWeight: 700, color: "#0f172a", borderBottom: "3px solid #f59e0b", paddingBottom: "5px", marginBottom: "10px", marginTop: 0 }}>
-              ⚠️ Problemi Rilevati ({issues.length})
+              Problemi rilevati ({issues.length})
             </h2>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "8.5pt" }}>
               <thead>
@@ -194,7 +195,7 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
         {fixes.length > 0 && (
           <div style={{ padding: "16px 36px 10px 36px", pageBreakInside: "avoid" }}>
             <h2 style={{ fontSize: "13pt", fontWeight: 700, color: "#0f172a", borderBottom: "3px solid #10b981", paddingBottom: "5px", marginBottom: "10px", marginTop: 0 }}>
-              ✅ Roadmap & Fix ({fixes.length})
+              Roadmap e fix ({fixes.length})
             </h2>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "8.5pt" }}>
               <thead>
@@ -219,7 +220,7 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
                           {(fix.priority || "Med").substring(0, 8)}
                         </span>
                       </td>
-                      <td style={{ padding: "4px 8px", textAlign: "center", fontSize: "8pt" }}>{fix.code_fix ? "✅" : "—"}</td>
+                      <td style={{ padding: "4px 8px", textAlign: "center", fontSize: "8pt" }}>{fix.code_fix ? "Sì" : "—"}</td>
                     </tr>
                   );
                 })}
@@ -232,7 +233,7 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
         {competitors.length > 0 && (
           <div style={{ padding: "16px 36px 10px 36px", pageBreakInside: "avoid" }}>
             <h2 style={{ fontSize: "13pt", fontWeight: 700, color: "#0f172a", borderBottom: "3px solid #7c3aed", paddingBottom: "5px", marginBottom: "10px", marginTop: 0 }}>
-              🏆 Competitor ({competitors.length})
+              Competitor ({competitors.length})
             </h2>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "8.5pt" }}>
               <thead>
@@ -262,21 +263,21 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
         {/* ==================== TECHNICAL DETAILS ==================== */}
         <div style={{ padding: "16px 36px 10px 36px", pageBreakInside: "avoid" }}>
           <h2 style={{ fontSize: "13pt", fontWeight: 700, color: "#0f172a", borderBottom: "3px solid #6366f1", paddingBottom: "5px", marginBottom: "10px", marginTop: 0 }}>
-            🔧 Dettagli Tecnici
+            Dettagli tecnici
           </h2>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginBottom: "14px" }}>
             {[
-              { label: "Parole", value: seoData.word_count ?? "N/D" },
+              { label: "Parole", value: pageWordCount(seoData) },
               { label: "H1", value: seoData.headings?.h1?.length ?? 0 },
               { label: "H2", value: seoData.headings?.h2?.length ?? 0 },
               { label: "H3", value: seoData.headings?.h3?.length ?? 0 },
               { label: "Immagini", value: seoData.images_count ?? 0 },
               { label: "No ALT", value: seoData.missing_alt_count ?? 0 },
-              { label: "Link interni", value: seoData.internal_links ?? 0 },
-              { label: "Link esterni", value: seoData.external_links ?? 0 },
+              { label: "Link interni", value: linkCounts(seoData).internal },
+              { label: "Link esterni", value: linkCounts(seoData).external },
               { label: "Scripts", value: seoData.scripts_count ?? 0 },
               { label: "Text Ratio", value: seoData.text_ratio ? `${Math.round(seoData.text_ratio)}%` : "N/D" },
-              { label: "Canonical", value: seoData.canonical ? "✅" : "❌" },
+              { label: "Canonical", value: seoData.canonical ? "Sì" : "No" },
               { label: "Page Size", value: seoData.page_size_kb ? `${Math.round(seoData.page_size_kb)} KB` : "N/D" },
             ].map((item, i) => (
               <div

@@ -62,7 +62,8 @@ def test_quick_scan_streams_every_step_until_done(client, monkeypatch):
     page = extract_seo_elements_pure(HTML, url, BeautifulSoup(HTML, "lxml"))
     monkeypatch.setattr(scan, "validate_url", lambda u: u)
     monkeypatch.setattr(scan, "smart_scrape_url", lambda u: dict(page))
-    monkeypatch.setattr(scan, "run_technical_checks", lambda s, u: {"technical_errors": [], "technical_flags": {}})
+    import app.modules.seo_audit as seo_audit
+    monkeypatch.setattr(seo_audit, "run_technical_checks", lambda s, u: {"technical_errors": [], "technical_flags": {}})
     monkeypatch.setattr(scan, "run_performance_engine", lambda u: {"performance_score": 80})
 
     events = _events(client.get(f"/api/quick-scan?url={url}").text)

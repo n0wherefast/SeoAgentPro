@@ -1,16 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  Radar,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-} from "recharts";
+import { Legend, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip } from "recharts";
+import { FiTarget } from "react-icons/fi";
+import { Badge, CollapsibleCard, SectionLabel, StatTile, chart, chartTooltip } from "../ui";
 
 interface RadarDataset {
   label: string;
@@ -22,18 +14,22 @@ interface Props {
   datasets: RadarDataset[];
 }
 
+function Bar({ value, color, strong }: { value: number; color: string; strong: boolean }) {
+  return (
+    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-raised">
+      <div
+        className="h-full rounded-full transition-all duration-500"
+        style={{ width: `${Math.max(0, Math.min(100, value))}%`, backgroundColor: color, opacity: strong ? 1 : 0.55 }}
+      />
+    </div>
+  );
+}
+
 export function CompetitorRadar({ labels, datasets }: Props) {
-  const [isOpen, setIsOpen] = useState(true);
+  // Match datasets by name, the backend label wording may vary
+  const yourDataset = datasets.find((d) => /you|tuo/i.test(d.label));
+  const compDataset = datasets.find((d) => /comp/i.test(d.label));
 
-  // Trova i dataset per nome (flessibile)
-  const yourDataset = datasets.find(d => 
-    d.label.toLowerCase().includes("you") || d.label.toLowerCase().includes("tuo")
-  );
-  const compDataset = datasets.find(d => 
-    d.label.toLowerCase().includes("competitor") || d.label.toLowerCase().includes("comp")
-  );
-
-  // Transform data for Recharts
   const radarChartData = labels.map((label, idx) => ({
     metric: label,
     you: yourDataset?.data[idx] ?? 0,
@@ -42,194 +38,67 @@ export function CompetitorRadar({ labels, datasets }: Props) {
 
   if (radarChartData.length === 0) return null;
 
-  // Calcola area coperta (per insight)
   const yourTotal = radarChartData.reduce((sum, d) => sum + d.you, 0);
   const compTotal = radarChartData.reduce((sum, d) => sum + d.competitor, 0);
   const maxPossible = labels.length * 100;
 
   return (
-    <section className="rounded-2xl border border-cyan-500/40 bg-linear-to-br from-slate-900 via-slate-900 to-cyan-950/20 overflow-hidden shadow-xl">
-      {/* Header */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-5 hover:bg-white/5 transition-all duration-300"
-      >
-        <div className="flex items-center gap-4">
-          <span className="text-3xl">📡</span>
-          <div className="text-left">
-            <h3 className="text-xl font-bold text-cyan-400">Radar Chart</h3>
-            <p className="text-sm text-slate-500">Confronto visuale delle metriche</p>
-          </div>
-        </div>
-        <div className={`w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`}>
-          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-      </button>
-
-      {/* Content */}
-      {isOpen && (
-        <div className="p-6 pt-2 border-t border-slate-700/30 space-y-4">
-          
-          {/* Descrizione */}
-          <div className="rounded-xl bg-cyan-500/5 border border-cyan-500/20 p-4">
-            <div className="flex gap-3">
-              <span className="text-xl">💡</span>
-              <div className="text-sm text-slate-400">
-                <p>
-                  <strong className="text-cyan-400">Come leggere il radar:</strong> Ogni asse rappresenta una metrica SEO. 
-                  L&apos;area verde è il tuo sito, l&apos;area arancione è il competitor. 
-                  <strong className="text-slate-300"> Più l&apos;area è ampia, migliore è il punteggio complessivo.</strong>
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Chart */}
-          <div className="rounded-xl bg-slate-900/60 p-4 h-96 border border-slate-700/30">
+    <CollapsibleCard title="Radar delle metriche" description="Più ampia è l'area, migliore è il profilo complessivo" icon={FiTarget}>
+      <div className="space-y-6">
+        <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+          <div className="h-96 rounded-lg border border-line bg-canvas/40 p-4">
             <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={radarChartData} cx="50%" cy="50%" outerRadius="75%">
-                <PolarGrid stroke="#374151" strokeDasharray="3 3" />
-                <PolarAngleAxis 
-                  dataKey="metric" 
-                  stroke="#9ca3af" 
-                  fontSize={12}
-                  tick={{ fill: '#94a3b8' }}
-                />
-                <PolarRadiusAxis 
-                  angle={90} 
-                  domain={[0, 100]} 
-                  stroke="#4b5563" 
-                  fontSize={10}
-                  tickCount={5}
-                />
-                <Radar
-                  name="Il Tuo Sito"
-                  dataKey="you"
-                  stroke="#10b981"
-                  fill="#10b981"
-                  fillOpacity={0.4}
-                  strokeWidth={2}
-                />
-                <Radar
-                  name="Competitor"
-                  dataKey="competitor"
-                  stroke="#f97316"
-                  fill="#f97316"
-                  fillOpacity={0.3}
-                  strokeWidth={2}
-                />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: "#1e293b", 
-                    border: "1px solid #475569", 
-                    borderRadius: "8px" 
-                  }}
-                  labelStyle={{ color: "#e2e8f0" }}
-                />
-                <Legend />
+              <RadarChart data={radarChartData} cx="50%" cy="50%" outerRadius="72%">
+                <PolarGrid stroke={chart.grid} />
+                <PolarAngleAxis dataKey="metric" fontSize={12} tick={{ fill: chart.axis }} />
+                <PolarRadiusAxis angle={90} domain={[0, 100]} stroke={chart.grid} tick={false} axisLine={false} tickCount={5} />
+                <Radar name="Il tuo sito" dataKey="you" stroke={chart.you} fill={chart.you} fillOpacity={0.25} strokeWidth={2} />
+                <Radar name="Competitor" dataKey="competitor" stroke={chart.competitor} fill={chart.competitor} fillOpacity={0.15} strokeWidth={2} />
+                <Tooltip {...chartTooltip} />
+                <Legend wrapperStyle={{ fontSize: 12, color: chart.axis }} />
               </RadarChart>
             </ResponsiveContainer>
           </div>
 
-          {/* Summary Cards */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-4 text-center">
-              <p className="text-xs text-slate-400 uppercase tracking-wide">Copertura Tuo Sito</p>
-              <p className="text-3xl font-bold text-emerald-400 mt-1">
-                {Math.round((yourTotal / maxPossible) * 100)}%
-              </p>
-              <p className="text-xs text-slate-500 mt-1">{yourTotal} / {maxPossible} punti</p>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <StatTile label="Copertura tuo sito" value={`${Math.round((yourTotal / maxPossible) * 100)}%`} hint={`${yourTotal} / ${maxPossible} punti`} tone="accent" />
+              <StatTile label="Copertura competitor" value={`${Math.round((compTotal / maxPossible) * 100)}%`} hint={`${compTotal} / ${maxPossible} punti`} tone="info" />
             </div>
-            <div className="rounded-xl bg-orange-500/10 border border-orange-500/30 p-4 text-center">
-              <p className="text-xs text-slate-400 uppercase tracking-wide">Copertura Competitor</p>
-              <p className="text-3xl font-bold text-orange-400 mt-1">
-                {Math.round((compTotal / maxPossible) * 100)}%
-              </p>
-              <p className="text-xs text-slate-500 mt-1">{compTotal} / {maxPossible} punti</p>
-            </div>
-          </div>
 
-          {/* Metric Breakdown */}
-          <div className="rounded-xl bg-slate-800/40 border border-slate-700/50 p-5">
-            <h5 className="text-base font-semibold text-slate-200 mb-4 flex items-center gap-2">
-              <span>📊</span> Dettaglio per metrica
-            </h5>
-            <div className="space-y-4">
-              {radarChartData.map((item) => {
-                const diff = item.you - item.competitor;
-                const winner = diff > 0 ? "you" : diff < 0 ? "comp" : "tie";
-                const absDiff = Math.abs(diff);
-                
-                return (
-                  <div key={item.metric} className="space-y-2">
-                    {/* Header row */}
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-slate-300">{item.metric}</span>
-                      <div className="flex items-center gap-2">
-                        {winner !== "tie" && (
-                          <span className={`text-xs px-2 py-0.5 rounded-full ${
-                            winner === "you" 
-                              ? "bg-emerald-500/20 text-emerald-400" 
-                              : "bg-orange-500/20 text-orange-400"
-                          }`}>
-                            {winner === "you" ? `+${absDiff} punti` : `-${absDiff} punti`}
-                          </span>
-                        )}
-                        {winner === "tie" && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-600/40 text-slate-400">
-                            Pari
-                          </span>
-                        )}
+            <div>
+              <SectionLabel>Dettaglio per metrica</SectionLabel>
+              <ul className="space-y-3">
+                {radarChartData.map((item) => {
+                  const diff = item.you - item.competitor;
+                  return (
+                    <li key={item.metric}>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="text-sm text-ink">{item.metric}</span>
+                        <Badge tone={diff > 0 ? "success" : diff < 0 ? "warning" : "neutral"}>
+                          {diff > 0 ? `+${diff}` : diff < 0 ? `−${Math.abs(diff)}` : "Pari"}
+                        </Badge>
                       </div>
-                    </div>
-                    
-                    {/* Double progress bar */}
-                    <div className="space-y-1.5">
-                      {/* Your bar */}
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-slate-500 w-12">Tu</span>
-                        <div className="flex-1 h-3 bg-slate-700/60 rounded-full overflow-hidden">
-                          <div 
-                            className={`h-full rounded-full transition-all duration-500 ${
-                              winner === "you" ? "bg-emerald-500" : "bg-emerald-500/60"
-                            }`}
-                            style={{ width: `${item.you}%` }}
-                          />
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="w-10 text-[11px] text-ink-subtle">Tu</span>
+                          <Bar value={item.you} color={chart.you} strong={diff >= 0} />
+                          <span className="w-8 text-right font-mono text-xs tabular-nums text-ink-muted">{item.you}</span>
                         </div>
-                        <span className={`text-sm font-mono w-10 text-right ${
-                          winner === "you" ? "text-emerald-400 font-semibold" : "text-slate-400"
-                        }`}>
-                          {item.you}
-                        </span>
-                      </div>
-                      
-                      {/* Competitor bar */}
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-slate-500 w-12">Comp</span>
-                        <div className="flex-1 h-3 bg-slate-700/60 rounded-full overflow-hidden">
-                          <div 
-                            className={`h-full rounded-full transition-all duration-500 ${
-                              winner === "comp" ? "bg-orange-500" : "bg-orange-500/60"
-                            }`}
-                            style={{ width: `${item.competitor}%` }}
-                          />
+                        <div className="flex items-center gap-2">
+                          <span className="w-10 text-[11px] text-ink-subtle">Comp.</span>
+                          <Bar value={item.competitor} color={chart.competitor} strong={diff <= 0} />
+                          <span className="w-8 text-right font-mono text-xs tabular-nums text-ink-muted">{item.competitor}</span>
                         </div>
-                        <span className={`text-sm font-mono w-10 text-right ${
-                          winner === "comp" ? "text-orange-400 font-semibold" : "text-slate-400"
-                        }`}>
-                          {item.competitor}
-                        </span>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           </div>
         </div>
-      )}
-    </section>
+      </div>
+    </CollapsibleCard>
   );
 }
