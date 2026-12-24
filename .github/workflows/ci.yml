@@ -54,11 +54,21 @@ jobs:
 
   python-audit:
     runs-on: ubuntu-latest
-    continue-on-error: true  # advisories without a fixed release must not block merges
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: pip install pip-audit
-      - run: pip-audit -r backend/requirements.txt
+      # Ignored advisories have no fixed release yet and do not apply to this app.
+      # Review them, and drop each --ignore-vuln as soon as a fixed version exists:
+      # - chromadb 1.5.9: PYSEC-2026-311/3813/3814/3815 affect the Chroma HTTP server and its
+      #   RBAC; the app only uses the embedded chromadb.PersistentClient, no server is started.
+      # - orjson 3.13.0 (pulled in by chromadb): PYSEC-2026-4403/4404/4405/4406; chromadb imports
+      #   orjson only in its HTTP client/server modules, which PersistentClient never loads.
+      - run: >-
+          pip-audit -r backend/requirements.txt
+          --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813
+          --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
+          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
+          --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
