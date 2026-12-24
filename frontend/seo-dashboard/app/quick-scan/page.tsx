@@ -89,7 +89,7 @@ export default function QuickScanPage() {
         onSubmit={handleSubmit}
       />
 
-      {(loading || progress) && <ScanProgress progress={progress} />}
+      {(loading || progress) && <ScanProgress progress={progress} mode="quick" />}
 
       {error && (
         <Alert tone="danger" title="Scansione non riuscita" className="mt-4">

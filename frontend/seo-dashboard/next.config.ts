@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   devIndicators: {
     position: "bottom-right",
   },
+  // The advanced AI audit was merged into the full audit
+  async redirects() {
+    return [{ source: "/graph-scan", destination: "/full-scan", permanent: false }];
+  },
 };
 
 export default nextConfig;

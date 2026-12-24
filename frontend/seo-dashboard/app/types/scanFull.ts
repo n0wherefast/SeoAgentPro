@@ -186,11 +186,14 @@ export interface ScanFullResponse {
   performance: PerformanceData;
   authority: AuthorityData;
   seo_score: SeoScore;
-  ai_autofix: AutofixReport | string;
   ai_schema?: string;
   ai_expanded_content?: string;
-  ai_roadmap?: string;
-  ai_fixes?: AiFixItem[];
+  /** Structured AI fixes, one per issue */
+  fixes?: { issue_id: string; explanation?: string; code_snippet?: string }[];
+  /** Competitors found automatically (auto_competitors) */
+  competitors?: { name?: string; url?: string; snippet?: string; source?: string; compared?: boolean }[];
+  /** Final Markdown report with the roadmap */
+  report?: string | { content: string };
   competitor_scan?: Record<string, unknown>;
   compare_report?: {
     radar?: RadarData;

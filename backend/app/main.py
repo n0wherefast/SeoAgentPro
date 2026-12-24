@@ -30,7 +30,6 @@ from slowapi.util import get_remote_address  # noqa: E402
 from app.core.llm_factory import get_current_provider_info  # noqa: E402
 from app.core.vector_store import active_embedder, embeddings_available  # noqa: E402
 from app.routes.chat import router as chat_router  # noqa: E402
-from app.routes.graph_scan import router as graph_scan_router  # noqa: E402
 from app.routes.llm_config import router as llm_config_router  # noqa: E402
 from app.routes.scan import router as scan_router  # noqa: E402
 from app.routes.scan_full import router as scan_full_router  # noqa: E402
@@ -85,7 +84,6 @@ app.add_middleware(
 
 app.include_router(scan_router, prefix="/api")
 app.include_router(scan_full_router, prefix="/api")
-app.include_router(graph_scan_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
 app.include_router(llm_config_router, prefix="/api")
 

@@ -18,6 +18,9 @@ interface ScanFormProps {
   showFullOption?: boolean;
   showExtras?: boolean;
   showQuickOption?: boolean;
+  /** When set, shows "find competitors automatically if the field is empty". */
+  autoCompetitors?: boolean;
+  setAutoCompetitors?: (v: boolean) => void;
 }
 
 function IconInput({
@@ -47,6 +50,8 @@ export function ScanForm({
   showFullOption = true,
   showExtras = true,
   showQuickOption = true,
+  autoCompetitors,
+  setAutoCompetitors,
 }: ScanFormProps) {
   return (
     <form onSubmit={onSubmit} className="rounded-xl border border-line bg-surface p-5">
@@ -77,6 +82,18 @@ export function ScanForm({
                 onChange={(e) => setCompetitor(e.target.value)}
                 placeholder="https://competitor.it/"
               />
+              {setAutoCompetitors && (
+                <label className="mt-2 flex cursor-pointer items-start gap-2 text-xs text-ink-muted">
+                  <input
+                    type="checkbox"
+                    checked={!!autoCompetitors}
+                    onChange={(e) => setAutoCompetitors(e.target.checked)}
+                    disabled={!!competitor.trim()}
+                    className="mt-0.5 h-3.5 w-3.5 accent-emerald-500"
+                  />
+                  <span className={cn(competitor.trim() && "opacity-50")}>Se vuoto, trova i competitor in automatico (richiede Tavily o Serper)</span>
+                </label>
+              )}
             </div>
             <div>
               <FieldLabel htmlFor="scan-keywords" hint="separate da virgola">
@@ -118,7 +135,7 @@ export function ScanForm({
               disabled={loading}
               onClick={() => setScanType("full")}
             >
-              {loading && scanType === "full" ? "Scansione in corso…" : "Full Scan"}
+              {loading && scanType === "full" ? "Audit in corso…" : "Avvia audit completo"}
             </Button>
           )}
         </div>

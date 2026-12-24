@@ -1,5 +1,5 @@
-﻿import Link from "next/link";
-import { FiArrowRight, FiBookOpen, FiCode, FiCpu, FiLayers, FiMessageSquare, FiTrendingUp, FiZap } from "react-icons/fi";
+import Link from "next/link";
+import { FiArrowRight, FiBookOpen, FiCode, FiLayers, FiMessageSquare, FiTrendingUp, FiZap } from "react-icons/fi";
 
 const MODES = [
   {
@@ -12,16 +12,9 @@ const MODES = [
   {
     href: "/full-scan",
     icon: FiLayers,
-    title: "Full Scan",
-    time: "1–2 minuti",
-    desc: "Performance, sitemap, fix AI, schema markup, roadmap e confronto con un competitor.",
-  },
-  {
-    href: "/graph-scan",
-    icon: FiCpu,
-    title: "Audit avanzato AI",
+    title: "Audit completo",
     time: "2–4 minuti",
-    desc: "Scoperta automatica dei competitor, keyword gap e report completo esportabile in PDF.",
+    desc: "Performance, sitemap, fix e contenuti AI, competitor (indicato o trovato in automatico), report con roadmap ed export PDF.",
   },
 ];
 
@@ -48,7 +41,7 @@ export default function HomePage() {
         <h2 id="modes" className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
           Modalità di scansione
         </h2>
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2">
           {MODES.map(({ href, icon: Icon, title, time, desc }) => (
             <Link
               key={href}
@@ -91,7 +84,7 @@ export default function HomePage() {
         <ol className="mt-3 space-y-2 text-sm text-ink-muted">
           {[
             <>Configura un provider AI in <Link href="/settings" className="text-accent hover:underline">Impostazioni</Link> (serve per fix, report e chat).</>,
-            <>Avvia una <span className="text-ink">Quick Scan</span> per un controllo veloce o una <span className="text-ink">Full Scan</span> per il report completo.</>,
+            <>Avvia una <span className="text-ink">Quick Scan</span> per un controllo veloce o un <span className="text-ink">Audit completo</span> per il report con fix AI, competitor e PDF.</>,
             <>Aggiungi l&apos;URL di un competitor per il confronto diretto.</>,
             <>Usa l&apos;<span className="text-ink">AI Chat</span> per approfondire i risultati delle scansioni.</>,
           ].map((step, i) => (

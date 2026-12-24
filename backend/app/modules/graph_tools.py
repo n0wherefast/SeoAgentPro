@@ -291,13 +291,20 @@ def generate_fixes_pure(
     issues_str = json.dumps(issues, indent=2, ensure_ascii=False)
     safe_sample = text_sample[:500].replace("\n", " ") if text_sample else "Nessun testo estratto."
 
+    from app.modules.ai_knowledge import retrieve_seo_knowledge
+    knowledge = retrieve_seo_knowledge(
+        "SEO fix per: " + " ".join(str(i.get("description", ""))[:80] for i in issues[:5] if isinstance(i, dict)),
+        n_results=4,
+    )
+    knowledge_block = f"\nBEST PRACTICE DALLA KNOWLEDGE BASE (usale se pertinenti):\n{knowledge}\n" if knowledge else ""
+
     system_prompt = f"""Sei un Esperto SEO Tecnico e Sviluppatore Web Senior.
 
 CONTESTO SITO:
 - URL Reale: {user_url}
 - Stack / Framework: {tech_stack}
 - Estratto Contenuto: "{safe_sample}..."
-
+{knowledge_block}
 TASK:
 Per OGNI problema fornito, genera una soluzione tecnica dettagliata.
 

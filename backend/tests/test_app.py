@@ -32,14 +32,14 @@ def test_llm_config_lists_providers(client):
 @pytest.mark.parametrize("path", [
     "/api/quick-scan?url=http://127.0.0.1/",
     "/api/scan-full/stream?url=http://localhost:8000/",
-    "/api/agent-scan/stream?url=http://169.254.169.254/",
+    "/api/scan-full/stream?url=https://example.com&competitor_url=http://169.254.169.254/",
 ])
 def test_scan_endpoints_reject_internal_urls(client, path):
     assert client.get(path).status_code == 400
 
 
-def test_agent_scan_limits_competitors(client):
-    assert client.get("/api/agent-scan/stream?url=https://example.com&competitor_count=50").status_code == 422
+def test_full_scan_limits_auto_competitors(client):
+    assert client.get("/api/scan-full/stream?url=https://example.com&auto_competitors=50").status_code == 422
 
 
 def test_admin_key_protects_llm_switch(client, monkeypatch):

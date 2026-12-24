@@ -1,11 +1,12 @@
 "use client";
 
 import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { cn } from "./index";
 
 /**
  * Shared typography for AI-generated markdown (reports, chat answers, strategies).
- * Emojis written by the model are kept as they are.
+ * Emojis written by the model are kept as they are. GFM is on, so tables and task lists render.
  */
 const COMPONENTS: Components = {
   h1: ({ children }) => <h1 className="mb-4 mt-2 border-b border-line pb-2 text-lg font-semibold text-ink">{children}</h1>,
@@ -44,13 +45,14 @@ const COMPONENTS: Components = {
   ),
   thead: ({ children }) => <thead className="bg-raised/60 text-xs text-ink-muted">{children}</thead>,
   th: ({ children }) => <th className="px-3 py-2 font-medium">{children}</th>,
-  td: ({ children }) => <td className="border-t border-line px-3 py-2 text-ink-muted">{children}</td>,
+  td: ({ children }) => <td className="border-t border-line px-3 py-2 align-top text-ink-muted">{children}</td>,
+  del: ({ children }) => <del className="text-ink-subtle">{children}</del>,
 };
 
 export function Markdown({ children, className }: { children: string; className?: string }) {
   return (
     <div className={cn("text-sm", className)}>
-      <ReactMarkdown components={COMPONENTS}>{children}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>{children}</ReactMarkdown>
     </div>
   );
 }

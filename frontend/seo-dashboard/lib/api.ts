@@ -1,5 +1,3 @@
-import { openScanStream } from "./sse";
-
 // Single source of truth for the backend URL.
 // NEXT_PUBLIC_API_BASE is preferred; NEXT_PUBLIC_BACKEND_API is kept for backward compatibility.
 export const API_BASE =
@@ -26,61 +24,6 @@ async function fetchJson(url: string, init?: RequestInit) {
     throw new Error(typeof detail === "string" && detail ? detail : `HTTP ${res.status}`);
   }
   return res.json();
-}
-
-// ==============================================================================
-// ADVANCED AI AUDIT (graph-scan) — SSE stream
-// ==============================================================================
-
-const GRAPH_EVENTS = [
-  "scrape", "technical", "onpage_errors", "sitemap_analysis", "performance",
-  "authority", "seo_score", "competitors", "fixes", "report",
-];
-
-export function graphScanStream(
-  url: string,
-  competitorCount: number = 3,
-  onLog?: (entry: any) => void,
-  onSitemapAnalysis?: (data: any) => void
-) {
-  const params = new URLSearchParams({ url, competitor_count: String(competitorCount) });
-  const logs: any[] = [];
-  const partial: Record<string, any> = {};
-  let cancel: () => void = () => {};
-
-  const promise = new Promise<any>((resolve, reject) => {
-    cancel = openScanStream(`${API_BASE}/agent-scan/stream?${params.toString()}`, [...GRAPH_EVENTS, "log"], {
-      onEvent: (name, data) => {
-        if (name === "log") {
-          logs.push(data);
-          onLog?.(data);
-          return;
-        }
-        partial[name] = data;
-        if (name === "sitemap_analysis") onSitemapAnalysis?.(data);
-      },
-      onDone: (final) => {
-        // The final payload is complete; intermediate events fill any gap
-        resolve({
-          ...final,
-          seo_data: final?.seo_data ?? partial.scrape,
-          issues: final?.issues ?? partial.onpage_errors ?? [],
-          seo_score: final?.seo_score ?? partial.seo_score?.score ?? 0,
-          technical_data: final?.technical_data ?? partial.technical,
-          performance_data: final?.performance_data ?? partial.performance,
-          authority_data: final?.authority_data ?? partial.authority,
-          fixes: final?.fixes ?? partial.fixes ?? [],
-          competitors: final?.competitors ?? partial.competitors ?? [],
-          report: final?.report ?? partial.report?.content ?? "",
-          sitemap_analysis: final?.sitemap_analysis ?? partial.sitemap_analysis,
-          logs,
-        });
-      },
-      onError: (message) => reject(new Error(message)),
-    });
-  });
-
-  return { promise, cancel: () => cancel() };
 }
 
 // ==============================================================================

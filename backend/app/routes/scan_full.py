@@ -1,9 +1,10 @@
 import asyncio
+import json
 import logging
 import re
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.modules.scraper import smart_scrape_url
 from app.modules.seo_audit import analyze_page
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_KEYWORDS = 20
+MAX_AUTO_COMPETITORS = 5
+MAX_FIX_ISSUES = 25  # issues sent to the fix generator, highest penalty first
 AI_STEP_TIMEOUT = 150  # seconds per AI module
 
 
@@ -124,14 +127,40 @@ async def _keyword_comparison(scraped: dict, competitor_scraped: dict) -> dict:
 
 
 # =========================
-# 🔹 STREAMING SSE VERSION
+# 🔹 FULL AUDIT (SSE STREAMING)
 # =========================
+async def _find_competitors(scraped: dict, url: str, target_keywords: list, limit: int) -> list:
+    """Search engine lookup (Tavily, then Serper) for organic competitors of the page."""
+    from app.modules.graph_tools import analyze_competitors_pure
+
+    title = scraped.get("title") or ""
+    seed = target_keywords[0] if target_keywords else (" ".join(title.split()[:3]) or urlparse(url).netloc)
+    found = await asyncio.to_thread(analyze_competitors_pure, seed, url, limit, scraped)
+    return found if isinstance(found, list) else []
+
+
+async def _first_safe_url(candidates: list) -> tuple:
+    """(index, url) of the first discovered competitor that passes the SSRF checks, or (None, None)."""
+    for index, item in enumerate(candidates):
+        try:
+            return index, await asyncio.to_thread(validate_url, item.get("url") or "")
+        except ValueError:
+            continue
+    return None, None
+
+
 @router.get("/scan-full/stream")
 async def scan_full_stream(
     url: str,
     competitor_url: str | None = None,
     keywords: str | None = None,
+    auto_competitors: int = Query(default=0, ge=0, le=MAX_AUTO_COMPETITORS),
 ):
+    """
+    The full audit: everything the quick scan does, plus keyword targeting, sitemap,
+    AI fixes / schema / content, a competitor comparison (given URL, or found
+    automatically when auto_competitors > 0) and one final report with the roadmap.
+    """
     target_keywords = [k.strip()[:100] for k in (keywords or "").split(",") if k.strip()][:MAX_KEYWORDS]
 
     try:
@@ -142,8 +171,10 @@ async def scan_full_stream(
         raise HTTPException(status_code=400, detail=str(e))
 
     async def event_generator():
+        nonlocal competitor_url
+        ai_tasks: list = []
         try:
-            logger.info("SCAN-FULL START: url=%s competitor=%s keywords=%s", url, competitor_url, target_keywords)
+            logger.info("SCAN-FULL START: url=%s competitor=%s auto=%s keywords=%s", url, competitor_url, auto_competitors, target_keywords)
 
             # 1) SCRAPE
             scraped = await asyncio.to_thread(smart_scrape_url, url)
@@ -181,7 +212,7 @@ async def scan_full_stream(
             perf_score = performance.get("performance_score")
             yield sse("performance", performance)
 
-            # 5) AUTHORITY
+            # 5) TRUST SIGNALS
             authority = await asyncio.to_thread(run_authority_engine, scraped, None)
             yield sse("authority", authority)
 
@@ -190,42 +221,38 @@ async def scan_full_stream(
             seo_score = compute_seo_score(all_errors, performance_score=perf_score)
             yield sse("seo_score", seo_score)
 
-            # 7) AI MODULES (each returns Markdown, or an error message on failure)
-            from app.modules.ai_fix_agents import generate_autofix_report
-            from app.modules.ai_schema_agent import generate_schema
+            # 7) AI MODULES, started now and collected after the competitor analysis,
+            #    so the two slow parts (LLM calls, competitor scrape + PageSpeed) overlap.
             from app.modules.ai_content_expander import expand_content
-            from app.modules.ai_roadmap_agent import generate_roadmap
+            from app.modules.ai_schema_agent import generate_schema
+            from app.modules.graph_tools import generate_fixes_pure
 
-            # The four generators are independent LLM calls: run them concurrently and
-            # stream each result as soon as it is ready (sequentially they took minutes
-            # during which the UI looked stuck right after the SEO score).
+            fix_input = sorted(all_errors, key=lambda i: -(i.get("penalty") or 0))[:MAX_FIX_ISSUES]
             ai_jobs = {
-                "ai_autofix": (generate_autofix_report, (all_errors, scraped)),
+                "fixes": (
+                    generate_fixes_pure,
+                    (fix_input, url, scraped.get("text_sample", ""), scraped.get("tech_stack", "HTML/Custom")),
+                ),
                 "ai_schema": (generate_schema, (scraped,)),
                 "ai_expanded_content": (expand_content, (scraped, target_keywords)),
-                "ai_roadmap": (generate_roadmap, (all_errors, scraped)),
             }
+            ai_tasks = [asyncio.create_task(_run_ai(n, fn, args)) for n, (fn, args) in ai_jobs.items()]
 
-            async def _run_ai(name, fn, args):
-                try:
-                    return name, await asyncio.wait_for(asyncio.to_thread(fn, *args), AI_STEP_TIMEOUT)
-                except asyncio.TimeoutError:
-                    return name, f"⚠️ Generazione AI scaduta dopo {AI_STEP_TIMEOUT}s: riprova o scegli un modello più veloce."
-                except Exception as e:  # one failing module must not stop the scan
-                    logger.error("%s failed: %s", name, e)
-                    from app.core.llm_settings import sanitize_message
-                    return name, f"⚠️ Generazione AI non riuscita: {sanitize_message(e)[:200]}"
+            # 8) COMPETITORS: the given URL, or the best one found automatically
+            competitors: list = []
+            ranking = None
+            if not competitor_url and auto_competitors:
+                competitors = await _find_competitors(scraped, url, target_keywords, auto_competitors)
+                chosen, competitor_url = await _first_safe_url(competitors)
+                for index, item in enumerate(competitors):
+                    item["compared"] = index == chosen
+                yield sse("competitors", competitors)
+                if not competitor_url:
+                    yield sse("competitor_error", {
+                        "message": "Nessun competitor trovato automaticamente. Serve TAVILY_API_KEY o SERPER_API_KEY "
+                                   "nel backend, oppure indica tu l'URL di un competitor.",
+                    })
 
-            ai_results: dict = {}
-            for finished in asyncio.as_completed([_run_ai(n, fn, args) for n, (fn, args) in ai_jobs.items()]):
-                name, value = await finished
-                ai_results[name] = value
-                yield sse(name, value)
-            ai_autofix = ai_results["ai_autofix"]
-            ai_schema = ai_results["ai_schema"]
-            ai_roadmap = ai_results["ai_roadmap"]
-
-            # 8) COMPETITOR ANALYSIS (optional)
             if competitor_url:
                 competitor_scraped = await asyncio.to_thread(smart_scrape_url, competitor_url)
                 if competitor_scraped.get("error"):
@@ -241,6 +268,7 @@ async def scan_full_stream(
                     )
 
                     ranking = rank_competitor(enriched_mine, enriched_comp)
+                    ranking["competitor_url"] = competitor_url
                     yield sse("ranking", ranking)
                     radar = radar_payload(ranking["my_scores"], ranking["comp_scores"])
                     yield sse("radar", radar)
@@ -253,19 +281,43 @@ async def scan_full_stream(
                     yield sse("keyword_analysis", keyword_analysis)
 
                     from app.modules.ai_strategy_agent import generate_strategy
-                    ai_strategy = await asyncio.to_thread(
-                        generate_strategy,
-                        {
-                            "ranking": ranking,
-                            "radar": radar,
-                            "keyword_gap": keyword_analysis.get("keyword_gap", []),
-                            "keyword_overlap": keyword_analysis.get("keyword_overlap", []),
-                            "clusters": keyword_analysis.get("clusters", {}),
-                        },
-                    )
+                    _, ai_strategy = await _run_ai("ai_strategy", generate_strategy, ({
+                        "ranking": ranking,
+                        "radar": radar,
+                        "keyword_gap": keyword_analysis.get("keyword_gap", []),
+                        "keyword_overlap": keyword_analysis.get("keyword_overlap", []),
+                        "clusters": keyword_analysis.get("clusters", {}),
+                    },))
                     yield sse("ai_strategy", ai_strategy)
 
-            # 9) STORE IN RAG
+            # 9) COLLECT THE AI MODULES (in the order they finish)
+            ai_results: dict = {}
+            for finished in asyncio.as_completed(ai_tasks):
+                name, value = await finished
+                if name == "fixes" and not isinstance(value, list):
+                    value = [{"issue_id": "ai_error", "explanation": str(value), "code_snippet": ""}]
+                ai_results[name] = value
+                yield sse(name, value)
+            fixes = [f for f in ai_results.get("fixes", []) if isinstance(f, dict)]
+
+            # 10) FINAL REPORT (with the roadmap): needs fixes and competitor data
+            from app.modules.ai_report_agent import generate_audit_report
+            _, report = await _run_ai("report", generate_audit_report, (), {
+                "url": url,
+                "scraped": scraped,
+                "issues": all_errors,
+                "fixes": fixes,
+                "seo_score": seo_score,
+                "technical": technical,
+                "performance": performance,
+                "authority": authority,
+                "competitors": competitors,
+                "ranking": ranking,
+                "competitor_url": competitor_url,
+            })
+            yield sse("report", {"content": report})
+
+            # 11) STORE IN RAG
             scan_id = None
             try:
                 from app.modules.scan_store import store_scan_result
@@ -278,14 +330,14 @@ async def scan_full_stream(
                     technical=technical,
                     performance=performance,
                     authority=authority,
-                    ai_autofix=ai_autofix,
-                    ai_schema=ai_schema,
-                    ai_roadmap=ai_roadmap,
+                    ai_autofix=json.dumps(fixes, ensure_ascii=False)[:3000],
+                    ai_schema=ai_results.get("ai_schema"),
+                    ai_roadmap=report[:3000] if isinstance(report, str) else None,
                 )
             except Exception as e:
                 logger.error("Failed to store scan in RAG: %s", e)
 
-            # 10) DONE
+            # 12) DONE
             done_payload = {
                 "status": "completed",
                 "domain": urlparse(url).netloc,
@@ -300,5 +352,20 @@ async def scan_full_stream(
         except Exception as e:
             logger.error("ERROR in scan_full_stream: %s", e, exc_info=True)
             yield sse("scan_error", {"message": str(e)})
+        finally:
+            for task in ai_tasks:  # client gone or error: do not leave orphan tasks behind
+                task.cancel()
 
     return sse_response(event_generator())
+
+
+async def _run_ai(name, fn, args, kwargs=None):
+    """Run one AI module in a thread with a timeout. Never raises: failures become a message."""
+    try:
+        return name, await asyncio.wait_for(asyncio.to_thread(fn, *args, **(kwargs or {})), AI_STEP_TIMEOUT)
+    except asyncio.TimeoutError:
+        return name, f"⚠️ Generazione AI scaduta dopo {AI_STEP_TIMEOUT}s: riprova o scegli un modello più veloce."
+    except Exception as e:  # one failing module must not stop the scan
+        logger.error("%s failed: %s", name, e)
+        from app.core.llm_settings import sanitize_message
+        return name, f"⚠️ Generazione AI non riuscita: {sanitize_message(e)[:200]}"

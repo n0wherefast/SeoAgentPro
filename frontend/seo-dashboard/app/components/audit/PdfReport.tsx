@@ -2,7 +2,7 @@
 
 import React, { forwardRef } from "react";
 import { linkCounts, pageWordCount } from "@/lib/seoRules";
-import { parseMarkdownToInline, priorityBg, scoreColor, scoreLabel } from "./pdfReportMarkdown";
+import { CATEGORY_LABELS, PdfMarkdown, difficultyLabel, scoreColor, scoreLabel, severityStyle } from "./pdfReportMarkdown";
 
 /* ------------------------------------------------------------------ */
 /*  Interfaccia dati: accetta direttamente il payload dello scan SSE  */
@@ -46,8 +46,8 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
     });
 
     // Parse the AI report markdown
-    const reportSections = parseMarkdownToInline(reportText, issues, fixes);
-    const hasReport = reportSections.length > 0;
+    const issueById = new Map(issues.filter((i) => i?.id).map((i) => [i.id, i]));
+    const hasReport = reportText.trim().length > 0;
 
     /* ====================== RENDER ====================== */
     return (
@@ -149,7 +149,7 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
             <h2 style={{ fontSize: "14pt", fontWeight: 700, color: "#0f172a", borderBottom: "3px solid #0ea5e9", paddingBottom: "6px", marginBottom: "14px", marginTop: 0 }}>
               Report AI
             </h2>
-            {reportSections}
+            <PdfMarkdown report={reportText} />
           </div>
         )}
 
@@ -166,23 +166,24 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
                   <th style={{ padding: "6px 8px", textAlign: "left", width: "20%", fontWeight: 700 }}>Categoria</th>
                   <th style={{ padding: "6px 8px", textAlign: "left", width: "50%", fontWeight: 700 }}>Descrizione</th>
                   <th style={{ padding: "6px 8px", textAlign: "center", width: "12%", fontWeight: 700 }}>Severità</th>
-                  <th style={{ padding: "6px 8px", textAlign: "center", width: "13%", fontWeight: 700 }}>Effort</th>
+                  <th style={{ padding: "6px 8px", textAlign: "center", width: "13%", fontWeight: 700 }}>Difficoltà</th>
                 </tr>
               </thead>
               <tbody>
                 {issues.map((issue, i) => {
-                  const sev = priorityBg(issue.penalty || issue.severity || "");
+                  const sev = severityStyle(issue.severity);
                   return (
                     <tr key={i} style={{ borderBottom: "1px solid #e5e7eb", background: i % 2 === 0 ? "#fff" : "#fafbfc" }}>
                       <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#9ca3af" }}>{i + 1}</td>
-                      <td style={{ padding: "4px 8px", fontWeight: 600, fontSize: "8pt" }}>{(issue.category || issue.rule || "-").substring(0, 28)}</td>
-                      <td style={{ padding: "4px 8px", fontSize: "8pt", color: "#374151" }}>{(issue.description || issue.message || "-").substring(0, 90)}</td>
+                      <td style={{ padding: "4px 8px", fontWeight: 600, fontSize: "8pt" }}>{CATEGORY_LABELS[issue.category] ?? issue.category ?? "-"}</td>
+                      <td style={{ padding: "4px 8px", fontSize: "8pt", color: "#374151" }}>{(issue.description || issue.message || "-").substring(0, 120)}</td>
                       <td style={{ padding: "4px 8px", textAlign: "center" }}>
                         <span style={{ background: sev.bg, color: sev.fg, padding: "1px 6px", borderRadius: "3px", fontSize: "7.5pt", fontWeight: 600 }}>
-                          {String(issue.penalty ?? issue.severity ?? "-").substring(0, 10)}
+                          {sev.label}
                         </span>
+                        {typeof issue.penalty === "number" && <div style={{ fontSize: "7pt", color: "#9ca3af", marginTop: "1px" }}>−{issue.penalty} pt</div>}
                       </td>
-                      <td style={{ padding: "4px 8px", textAlign: "center", fontSize: "8pt" }}>{issue.effort || "M"}</td>
+                      <td style={{ padding: "4px 8px", textAlign: "center", fontSize: "8pt" }}>{difficultyLabel(issue.difficulty)}</td>
                     </tr>
                   );
                 })}
@@ -195,13 +196,13 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
         {fixes.length > 0 && (
           <div style={{ padding: "16px 36px 10px 36px", pageBreakInside: "avoid" }}>
             <h2 style={{ fontSize: "13pt", fontWeight: 700, color: "#0f172a", borderBottom: "3px solid #10b981", paddingBottom: "5px", marginBottom: "10px", marginTop: 0 }}>
-              Roadmap e fix ({fixes.length})
+              Fix AI ({fixes.length})
             </h2>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "8.5pt" }}>
               <thead>
                 <tr style={{ background: "#f3f4f6", borderBottom: "2px solid #d1d5db" }}>
                   <th style={{ padding: "6px", textAlign: "center", width: "5%", fontWeight: 700 }}>#</th>
-                  <th style={{ padding: "6px 8px", textAlign: "left", width: "25%", fontWeight: 700 }}>Issue</th>
+                  <th style={{ padding: "6px 8px", textAlign: "left", width: "25%", fontWeight: 700 }}>Problema</th>
                   <th style={{ padding: "6px 8px", textAlign: "left", width: "45%", fontWeight: 700 }}>Soluzione</th>
                   <th style={{ padding: "6px 8px", textAlign: "center", width: "12%", fontWeight: 700 }}>Priorità</th>
                   <th style={{ padding: "6px 8px", textAlign: "center", width: "13%", fontWeight: 700 }}>Codice</th>
@@ -209,18 +210,19 @@ const PdfReport = forwardRef<HTMLDivElement, PdfReportProps>(
               </thead>
               <tbody>
                 {fixes.map((fix, i) => {
-                  const p = priorityBg(fix.priority || "medium");
+                  const issue = issueById.get(fix.issue_id);
+                  const p = severityStyle(issue?.severity);
                   return (
                     <tr key={i} style={{ borderBottom: "1px solid #e5e7eb", background: i % 2 === 0 ? "#fff" : "#fafbfc" }}>
                       <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#9ca3af" }}>{i + 1}</td>
-                      <td style={{ padding: "4px 8px", fontWeight: 600, fontSize: "8pt" }}>{(fix.issue_id || fix.issue || "-").substring(0, 28)}</td>
-                      <td style={{ padding: "4px 8px", fontSize: "8pt", color: "#374151" }}>{(fix.explanation || fix.description || "-").substring(0, 80)}</td>
+                      <td style={{ padding: "4px 8px", fontWeight: 600, fontSize: "8pt" }}>{(issue?.description || fix.issue_id || "-").substring(0, 70)}</td>
+                      <td style={{ padding: "4px 8px", fontSize: "8pt", color: "#374151" }}>{(fix.explanation || fix.description || "-").substring(0, 160)}</td>
                       <td style={{ padding: "4px 8px", textAlign: "center" }}>
                         <span style={{ background: p.bg, color: p.fg, padding: "1px 6px", borderRadius: "3px", fontSize: "7.5pt", fontWeight: 600 }}>
-                          {(fix.priority || "Med").substring(0, 8)}
+                          {p.label}
                         </span>
                       </td>
-                      <td style={{ padding: "4px 8px", textAlign: "center", fontSize: "8pt" }}>{fix.code_fix ? "Sì" : "—"}</td>
+                      <td style={{ padding: "4px 8px", textAlign: "center", fontSize: "8pt" }}>{fix.code_snippet ? "Sì (scheda Fix AI)" : "—"}</td>
                     </tr>
                   );
                 })}

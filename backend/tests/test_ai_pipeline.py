@@ -127,38 +127,69 @@ def test_chat_stream_saves_history_and_marks_context_untrusted(monkeypatch):
     assert [m["content"] for m in chat_agent.get_conversation_history("conv")] == ["domanda", "Ciao"]
 
 
-def test_full_scan_streams_ai_steps_and_survives_a_failing_one(monkeypatch):
+def _full_scan_events(monkeypatch, query: str, competitors=None):
     from fastapi.testclient import TestClient
     import app.routes.scan_full as scan_full
+    import app.modules.ai_schema_agent as schema
+    import app.modules.ai_content_expander as expander
+    import app.modules.ai_report_agent as report
+    import app.modules.ai_strategy_agent as strategy
+    import app.modules.graph_tools as tools
     from app.main import app
 
     page = {"url": "https://example.com", "title": "T", "paragraphs": ["testo"], "headings": {}}
+    issue = {"id": "missing_h1", "category": "content", "severity": "error", "penalty": 18, "description": "H1 mancante"}
     monkeypatch.setattr(scan_full, "validate_url", lambda u: u)
-    monkeypatch.setattr(scan_full, "smart_scrape_url", lambda u: dict(page))
-    monkeypatch.setattr(scan_full, "analyze_page", lambda s, h, u: ([], {"technical_errors": [], "technical_flags": {}}))
+    monkeypatch.setattr(scan_full, "smart_scrape_url", lambda u: dict(page, url=u))
+    monkeypatch.setattr(scan_full, "analyze_page", lambda s, h, u: ([issue], {"technical_errors": [], "technical_flags": {}}))
+    monkeypatch.setattr(scan_full, "run_technical_checks", lambda s, u: {"technical_errors": [], "technical_flags": {}})
     monkeypatch.setattr(scan_full, "run_performance_engine", lambda u: {"performance_score": 90})
 
-    import app.modules.ai_fix_agents as fix
-    import app.modules.ai_schema_agent as schema
-    import app.modules.ai_content_expander as expander
-    import app.modules.ai_roadmap_agent as roadmap
+    async def no_keywords(*a, **k):
+        return {"keyword_gap": [], "keyword_overlap": [], "clusters": {}}
 
     def boom(*a, **k):
         raise RuntimeError("provider down")
 
-    monkeypatch.setattr(fix, "generate_autofix_report", lambda e, s: "fix ok")
+    seen = {}
+    monkeypatch.setattr(scan_full, "_keyword_comparison", no_keywords)
+    monkeypatch.setattr(tools, "generate_fixes_pure", lambda issues, *a: [{"issue_id": i["id"], "explanation": "ok"} for i in issues])
+    monkeypatch.setattr(tools, "analyze_competitors_pure", lambda *a: list(competitors or []))
     monkeypatch.setattr(schema, "generate_schema", boom)
     monkeypatch.setattr(expander, "expand_content", lambda s, k: "expand ok")
-    monkeypatch.setattr(roadmap, "generate_roadmap", lambda e, s: "roadmap ok")
+    monkeypatch.setattr(strategy, "generate_strategy", lambda d: "strategy ok")
+    monkeypatch.setattr(report, "generate_audit_report", lambda **k: seen.update(k) or "report ok")
     monkeypatch.setattr("app.modules.scan_store.store_scan_result", lambda **k: None)
 
-    client = TestClient(app, client=("127.0.0.1", 50000))
-    body = client.get("/api/scan-full/stream?url=https://example.com").text
+    body = TestClient(app, client=("127.0.0.1", 50000)).get(f"/api/scan-full/stream?{query}").text
     events = {}
     for block in body.strip().split("\n\n"):
         lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
         events[lines.get("event")] = json.loads(lines.get("data", "{}"))
-    for name in ("ai_autofix", "ai_schema", "ai_expanded_content", "ai_roadmap", "done"):
+    return events, seen
+
+
+def test_full_scan_streams_ai_steps_and_survives_a_failing_one(monkeypatch):
+    events, seen = _full_scan_events(monkeypatch, "url=https://example.com")
+    for name in ("fixes", "ai_schema", "ai_expanded_content", "report", "done"):
         assert name in events, name
+    assert "ai_autofix" not in events and "ai_roadmap" not in events  # merged into fixes + report
     assert "non riuscita" in events["ai_schema"]["content"]
-    assert events["ai_roadmap"]["content"] == "roadmap ok"
+    assert events["fixes"] == [{"issue_id": "missing_h1", "explanation": "ok"}]
+    assert events["report"]["content"] == "report ok"
+    assert seen["fixes"] == events["fixes"] and seen["ranking"] is None
+
+
+def test_full_scan_finds_and_compares_a_competitor_automatically(monkeypatch):
+    found = [{"name": "Rivale", "url": "https://rivale.example", "snippet": "", "source": "tavily"}]
+    events, seen = _full_scan_events(monkeypatch, "url=https://example.com&auto_competitors=3", competitors=found)
+    assert events["competitors"][0]["compared"] is True
+    assert events["ranking"]["competitor_url"] == "https://rivale.example"
+    assert events["ai_strategy"]["content"] == "strategy ok"
+    assert seen["competitor_url"] == "https://rivale.example"
+
+
+def test_full_scan_explains_when_no_competitor_is_found(monkeypatch):
+    events, _ = _full_scan_events(monkeypatch, "url=https://example.com&auto_competitors=3", competitors=[])
+    assert "TAVILY_API_KEY" in events["competitor_error"]["message"]
+    assert "ranking" not in events and "done" in events

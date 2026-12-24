@@ -1,4 +1,4 @@
-import { FiBookOpen, FiCpu, FiHome, FiLayers, FiMessageSquare, FiSettings, FiZap } from "react-icons/fi";
+import { FiBookOpen, FiHome, FiLayers, FiMessageSquare, FiSettings, FiZap } from "react-icons/fi";
 
 /** Single source for the app's sections: used by the sidebar and the header title. */
 export const NAV_GROUPS = [
@@ -10,8 +10,7 @@ export const NAV_GROUPS = [
     label: "Analisi",
     items: [
       { href: "/quick-scan", label: "Quick Scan", icon: FiZap },
-      { href: "/full-scan", label: "Full Scan", icon: FiLayers },
-      { href: "/graph-scan", label: "Audit avanzato AI", icon: FiCpu },
+      { href: "/full-scan", label: "Audit completo", icon: FiLayers },
     ],
   },
   {

@@ -39,8 +39,7 @@ Progettata per **agenzie SEO**, **freelancer**, **developer** e **marketer**, SE
 | Feature | Descrizione |
 |---------|-------------|
 | ⚡ **Quick Scan** | Analisi SEO rapida (~5s) con score, problemi on-page e metriche tecniche |
-| 🔍 **Full Scan** | Scansione completa con competitor analysis, keyword tracking e 5 report AI |
-| 🤖 **Advanced AI Audit** | Workflow orchestrato con scraping, competitor discovery, fix generation e report Markdown |
+| 🔍 **Audit completo** | Tutto il Quick Scan più sitemap, keyword target, fix e contenuti AI, competitor (indicato o trovato in automatico), report con roadmap ed export PDF |
 | 📊 **Real-time Streaming** | SSE (Server-Sent Events) per risultati progressivi in tempo reale |
 | 🏆 **Competitor Intelligence** | Ranking, radar chart, keyword gap/overlap e clustering automatico |
 | 🛠️ **AI Fix Generation** | Fix tecnici con codice pronto, schema markup JSON-LD e content expansion |
@@ -53,21 +52,19 @@ Progettata per **agenzie SEO**, **freelancer**, **developer** e **marketer**, SE
 
 ## 🎯 Modalità di Scansione
 
-| | ⚡ Quick | 🔍 Full | 🤖 Advanced |
-|---|---|---|---|
-| Durata indicativa | ~10 s | ~30-60 s | ~60 s |
-| Scraping (requests → Playwright per pagine JS) | ✅ | ✅ | ✅ |
-| Regole on-page + check tecnici | ✅ | ✅ | ✅ |
-| Performance (PageSpeed) | ✅ | ✅ | ✅ |
-| Authority stimata | ✅ | ✅ | |
-| Sitemap | | ✅ | ✅ |
-| Sicurezza (API key esposte, mixed content) | | | ✅ |
-| AI: AutoFix, Schema, Content, Roadmap | | ✅ | |
-| Keyword target + confronto competitor + strategia AI | | ✅ | |
-| Competitor discovery (Tavily/Serper) + fix AI + report | | | ✅ |
-| Salvataggio per la AI Chat (RAG) | ✅ | ✅ | ✅ |
+| | ⚡ Quick | 🔍 Audit completo |
+|---|---|---|
+| Durata indicativa | ~10 s | 1-4 min |
+| Scraping (requests → Playwright per pagine JS) | ✅ | ✅ |
+| Regole on-page, sicurezza e check tecnici | ✅ | ✅ |
+| Performance (PageSpeed) e segnali di fiducia | ✅ | ✅ |
+| Sitemap e keyword target | | ✅ |
+| AI: fix strutturati con codice, schema JSON-LD, contenuti | | ✅ |
+| Competitor: URL indicato, oppure trovato con Tavily/Serper; ranking, radar, keyword gap, strategia AI | | ✅ |
+| Report AI finale con roadmap + export PDF | | ✅ |
+| Salvataggio per la AI Chat (RAG) | ✅ | ✅ |
 
-Tutte le modalità usano **lo stesso motore di punteggio** ([seo_rules.py](backend/app/modules/seo_rules.py)): ogni categoria parte da 100 e perde le penalità dei suoi problemi, le categorie senza problemi valgono 100 e il punteggio finale è la media pesata. Lo stesso sito ottiene quindi lo stesso score in ogni modalità (a parità di problemi rilevati).
+Entrambe le modalità usano **la stessa analisi** ([seo_audit.py](backend/app/modules/seo_audit.py)) e **lo stesso motore di punteggio** ([seo_rules.py](backend/app/modules/seo_rules.py)): ogni categoria parte da 100 e perde le penalità dei suoi problemi, le categorie senza problemi valgono 100 e il punteggio finale è la media pesata. Lo stesso sito ottiene quindi lo stesso score in ogni modalità. Le soglie (title 30-60, description 120-160, almeno 300 parole) sono in [seo_detection_unified.py](backend/app/modules/seo_detection_unified.py) e, per la dashboard, in [seoRules.ts](frontend/seo-dashboard/lib/seoRules.ts).
 
 ---
 
@@ -89,22 +86,21 @@ SEO-Agent/
 │   │   │   ├── seo_detection_unified.py  # Regole on-page (dati estratti dall'HTML)
 │   │   │   ├── seo_rules.py        # Motore di punteggio unico per tutte le modalità
 │   │   │   ├── seo_technical.py    # Check di rete (robots, sitemap, HTTPS, status, header)
-│   │   │   ├── graph_agent.py      # Orchestrator dell'audit Advanced (stream SSE)
-│   │   │   ├── graph_tools.py      # SEO extraction + competitor discovery
-│   │   │   ├── ai_fix_agents.py    # Fix tecnici AI con RAG context augmentation
+│   │   │   ├── seo_audit.py        # Pipeline unica dei problemi (on-page + sicurezza + tecnica)
+│   │   │   ├── graph_tools.py      # SEO extraction, competitor discovery, fix AI strutturati
+│   │   │   ├── ai_report_agent.py  # Report finale dell'audit con roadmap
+│   │   │   ├── ai_knowledge.py     # Contesto RAG dalla knowledge base SEO
 │   │   │   ├── scan_store.py       # Persiste scansioni in ChromaDB per RAG
 │   │   │   ├── chat_agent.py       # AI Chat con RAG multi-collection + memory
 │   │   │   ├── ai_schema_agent.py  # JSON-LD schema generation
 │   │   │   ├── ai_content_expander.py  # AI content optimization
-│   │   │   ├── ai_roadmap_agent.py # Roadmap strategica con priorità
 │   │   │   ├── ai_strategy_agent.py# Strategia competitiva AI
 │   │   │   ├── authority_engine.py # Authority scoring
 │   │   │   └── competitor/         # Competitor module (ranking, radar, keywords, clustering)
 │   │   ├── utils/                  # validators + safe_http (anti-SSRF) + helper SSE
 │   │   └── routes/                 # API endpoints
 │   │       ├── scan.py             # Quick scan
-│   │       ├── scan_full.py        # Full scan + scan_store integration
-│   │       ├── graph_scan.py       # Advanced AI audit
+│   │       ├── scan_full.py        # Audit completo (SSE)
 │   │       └── chat.py             # AI Chat SSE endpoint
 │   ├── chroma_data/                # ChromaDB persistent storage (auto-created)
 │   └── requirements.txt
@@ -114,14 +110,14 @@ SEO-Agent/
 │   │   ├── layout.tsx              # Root layout con Sidebar + Header
 │   │   ├── page.tsx                # Home dashboard
 │   │   ├── quick-scan/             # Quick scan page (SSE streaming)
-│   │   ├── full-scan/              # Full scan page (competitor + keywords)
-│   │   ├── graph-scan/             # Advanced audit (tabs: Overview/Issues/Fixes/Report)
+│   │   ├── full-scan/              # Audit completo (schede Panoramica/Problemi/Fix AI/Competitor/Report)
 │   │   ├── knowledge-seo/          # SEO knowledge base / glossario
 │   │   ├── chat/                   # AI Chat page (full-screen)
 │   │   ├── components/             # Shared components
 │   │   │   ├── ChatPanel.tsx       # Chat UI con streaming, markdown, suggestions
 │   │   │   ├── LLMSelector.tsx     # Dropdown per switch LLM provider/model a runtime
-│   │   │   ├── ai/                 # AI result renderers (Autofix, Roadmap, Schema, Content)
+│   │   │   ├── ai/                 # Sitemap e sezioni AI (schema, contenuti)
+│   │   │   ├── audit/              # Fix AI, report, PDF, competitor individuati
 │   │   │   └── competitor/         # Competitor charts (Ranking, Radar, Keywords, Strategy)
 │   │   └── types/                  # TypeScript type definitions
 │   └── lib/api.ts                  # API client + SSE event handlers
@@ -216,8 +212,8 @@ Apri **[http://localhost:3000](http://localhost:3000)**. Documentazione API inte
 | `CHROMA_PERSIST_DIR` | Posizione del database ChromaDB (default `<cartella dati utente>/chroma_data`; un vecchio `backend/chroma_data` viene spostato lì in automatico) |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OMNIROUTE_API_KEY`, `MISTRAL_API_KEY`, `OLLAMA_BASE_URL` | Altri provider (alternativa alla pagina Impostazioni) |
 | `LLM_SETTINGS_PATH` | File dove la pagina Impostazioni salva le chiavi. Default fuori dal progetto: `%LOCALAPPDATA%\SeoAgentPro\llm_settings.json` (Windows), `~/Library/Application Support/SeoAgentPro` (macOS), `~/.config/seo-agent-pro` (Linux) |
-| `TAVILY_API_KEY`, `SERPER_API_KEY` | Ricerca competitor (Advanced) |
-| `PAGESPEED_API_KEY` | Google PageSpeed (senza chiave la quota è minima) |
+| `TAVILY_API_KEY`, `SERPER_API_KEY` | Ricerca automatica dei competitor nell'audit completo |
+| `PAGESPEED_API_KEY` | Google PageSpeed (si può anche inserire in Impostazioni → Servizi; senza chiave la quota condivisa è quasi sempre esaurita) |
 | `ADMIN_API_KEY` | Se impostata, impostazioni AI e upload PDF richiedono l'header `X-API-Key`. Se non impostata, sono consentiti **solo dal computer del backend** (localhost) |
 | `RATE_LIMIT_PER_MINUTE`, `CORS_ORIGINS` | Limite richieste per IP, origini frontend ammesse |
 
@@ -264,9 +260,8 @@ La CI GitHub Actions (`.github/workflows/ci.yml`) esegue gli stessi controlli a 
 | `/api/llm/providers/{id}/test` | POST | JSON | Prova la connessione con un prompt minimo (admin) |
 | `/api/llm/providers/{id}/models` | POST | JSON | Elenca i modelli del provider (OpenAI-compatibili, es. OmniRoute) (admin) |
 | `/api/quick-scan?url=...` | GET | SSE Stream | Scansione rapida con streaming |
-| `/api/scan-full/stream?url=...&competitor_url=...&keywords=...` | GET | SSE Stream | Scansione completa con competitor |
-| `/api/agent-scan` | POST | JSON | Audit avanzato orchestrato |
-| `/api/agent-scan/stream?url=...` | GET | SSE Stream | Audit avanzato con streaming |
+| `/api/scan-full/stream?url=...&competitor_url=...&keywords=...&auto_competitors=0-5` | GET | SSE Stream | Audit completo; senza `competitor_url`, `auto_competitors` cerca i competitor in automatico |
+| `/api/llm/services/pagespeed` | PUT | JSON | Salva o rimuove la chiave PageSpeed |
 | `/api/chat` | POST | SSE Stream | **AI Chat con RAG** — streaming token-by-token |
 | `/api/chat/history?conversation_id=...` | GET | JSON | Cronologia conversazione |
 | `/api/chat/clear` | POST | JSON | Cancella cronologia conversazione |
@@ -335,8 +330,7 @@ La CI GitHub Actions (`.github/workflows/ci.yml`) esegue gli stessi controlli a 
 ## 🗺️ Roadmap
 
 - [x] Quick Scan con SSE streaming
-- [x] Full Scan con competitor + keywords
-- [x] Advanced AI Audit orchestrato
+- [x] Audit completo con competitor (manuale o automatico), keywords, fix AI, report e PDF
 - [x] PDF export client-side
 - [x] SEO Knowledge Base
 - [x] **RAG Phase 1**: Knowledge Base indicizzata in ChromaDB + context augmentation su AI fixes
